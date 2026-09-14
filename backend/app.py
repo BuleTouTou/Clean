@@ -12,6 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 # 清洗算法集中在包内 core 模块。
 from . import core as legacy
@@ -30,6 +31,7 @@ from .auth import (
 )
 from .db import User, get_report, list_reports
 from .storage import get_storage
+from . import upload_jobs
 
 
 class TaskRequest(BaseModel):
@@ -91,7 +93,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="房源数据清洗工具",
-    version="0.1.0",
+    version="0.1.1",
     description="本地运行的北京房源数据清洗服务",
     lifespan=lifespan,
 )
@@ -298,34 +300,73 @@ def create_task(body: TaskRequest, user: User = Depends(ready_user)) -> dict[str
         fail(exc)
 
 
-@app.post("/api/upload", operation_id="uploadSourceFile")
-async def upload(request: Request, user: User = Depends(ready_user)) -> dict[str, Any]:
+@app.post("/api/upload", operation_id="uploadSourceFile", response_model=None)
+async def upload(request: Request, user: User = Depends(ready_user)) -> dict[str, Any] | JSONResponse:
+    reserved = False
+    source_path = None
     try:
         task_id = request.headers.get("X-Task-Id", "")
         task = owned_task(task_id, user)
+        if task.get("upload_status", {}).get("state") in {"receiving", "queued", "processing"}:
+            raise HTTPException(status_code=409, detail="当前文件正在接收或识别，请等待完成")
         name = Path(unquote(request.headers.get("X-Filename", "source.xlsx"))).name
         ext = Path(name).suffix.lower()
         if ext not in (".csv", ".xls", ".xlsx"):
             raise ValueError("仅支持 CSV、XLS、XLSX")
+        max_size = 100 * 1024 * 1024
+        content_length = request.headers.get("content-length")
+        if content_length and int(content_length) > max_size:
+            raise HTTPException(status_code=413, detail="文件超过 100 MiB，请拆分后上传")
+        if not upload_jobs.slots.acquire(blocking=False):
+            raise HTTPException(status_code=429, detail="文件识别队列已满，请稍后重试")
+        reserved = True
+        task["upload_status"] = {"state": "receiving", "stage": "正在接收文件"}
+        for key in ("path", "source_path", "sheets", "source_artifact"):
+            task.pop(key, None)
         # Keep the original filename on disk while isolating each task in its
         # own directory to avoid collisions between uploads with the same name.
         task_upload_dir = legacy.UPLOADS / task_id
         task_upload_dir.mkdir(parents=True, exist_ok=True)
         original_path = task_upload_dir / name
-        original_path.write_bytes(await request.body())
-        path, sheets = legacy.inspect_upload(original_path)
-        source_artifact = None
-        storage = get_storage()
-        if storage is not None:
-            source_artifact = storage.upload_file(
-                original_path,
-                f"{legacy.task_object_prefix(task)}/source/{name}",
-            )
-        task.update({"path": path, "source_path": original_path, "original_name": name, "sheets": sheets, "source_artifact": source_artifact})
-        return {
-            "sheets": sheets,
-            "received": {"name": name, "size": path.stat().st_size, "sizeMB": round(path.stat().st_size / 1024 / 1024, 1)},
-        }
+        source_path = original_path
+        received = 0
+        with original_path.open("wb") as output:
+            async for chunk in request.stream():
+                received += len(chunk)
+                if received > max_size:
+                    raise HTTPException(status_code=413, detail="文件超过 100 MiB，请拆分后上传")
+                await run_in_threadpool(output.write, chunk)
+        if received == 0:
+            raise ValueError("文件内容为空，请重新选择文件")
+        if request.headers.get("Prefer") == "respond-async":
+            upload_jobs.submit(task, original_path)
+            reserved = False  # the worker now owns the queue slot
+            return JSONResponse(status_code=202, content={"state": "queued", "taskId": task_id,
+                                "stage": "文件已接收，正在后台识别"})
+        try:
+            return await run_in_threadpool(upload_jobs.inspect_and_store, task, original_path)
+        except Exception:
+            task["upload_status"] = {"state": "failed", "stage": "文件识别失败", "error": upload_jobs.ERROR_MESSAGE}
+            raise HTTPException(status_code=400, detail=upload_jobs.ERROR_MESSAGE) from None
+        finally:
+            upload_jobs.slots.release()
+            reserved = False
+    except BaseException as exc:
+        if reserved:
+            upload_jobs.slots.release()
+            task["upload_status"] = {"state": "failed", "stage": "上传失败"}
+            if source_path is not None:
+                source_path.unlink(missing_ok=True)
+        if not isinstance(exc, Exception):
+            raise
+        fail(exc)
+
+
+@app.get("/api/tasks/{task_id}/upload", operation_id="getUploadStatus")
+def upload_status(task_id: str, user: User = Depends(ready_user)) -> dict[str, Any]:
+    try:
+        task = owned_task(task_id, user)
+        return task.get("upload_status", {"state": "idle", "stage": "请选择文件"})
     except Exception as exc:
         fail(exc)
 

@@ -11,6 +11,7 @@ frontend/dist/
 !.env.development.example
 !.env.production.example
 cloudbaserc.json
+.cloudbase-deploy.*/
 data/
 outputs/
 backend/openapi.json

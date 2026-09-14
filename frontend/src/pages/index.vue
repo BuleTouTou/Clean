@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { onBeforeUnmount, ref } from "vue";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import {
   NAlert,
@@ -35,6 +35,10 @@ const kind = ref<BatchKind | null>(null);
 const taskId = ref("");
 const step = ref(1);
 const busy = ref(false);
+const uploadStage = ref("");
+const uploadError = ref("");
+let uploadController: AbortController | null = null;
+onBeforeUnmount(() => uploadController?.abort());
 const file = ref<File | null>(null);
 const sheets = ref<SheetInfo[]>([]);
 const targets = ref<string[]>([]);
@@ -56,7 +60,7 @@ useQuery({
 });
 
 const createTaskMutation = useMutation({ mutationFn: (value: BatchKind) => api.createTask(value) });
-const uploadMutation = useMutation({ mutationFn: ({ id, source }: { id: string; source: File }) => api.upload(id, source) });
+const uploadMutation = useMutation({ mutationFn: ({ id, source, signal }: { id: string; source: File; signal: AbortSignal }) => api.upload(id, source, (stage) => { uploadStage.value = stage; }, signal) });
 const selectSheetMutation = useMutation({ mutationFn: ({ id, sheet }: { id: string; sheet: SheetInfo }) => api.selectSheet(id, sheet) });
 const mappingMutation = useMutation({ mutationFn: ({ id, value }: { id: string; value: Record<string, string> }) => api.mapping(id, value) });
 const buildingReviewMutation = useMutation({ mutationFn: ({ id, value, methods }: { id: string; value: Record<string, string>; methods: Record<string, EstateSelectionMethod> }) => api.buildingReview(id, value, methods) });
@@ -64,6 +68,7 @@ const buildingConfirmMutation = useMutation({ mutationFn: ({ id, value, date }: 
 const exportMutation = useMutation({ mutationFn: ({ id, cleanOnly }: { id: string; cleanOnly: boolean }) => api.export(id, cleanOnly) });
 
 function resetTask() {
+  uploadError.value = "";
   taskId.value = "";
   step.value = 1;
   file.value = null;
@@ -83,8 +88,10 @@ function errorMessage(error: unknown): string {
 }
 
 function handleFileChange(event: Event) {
+  if (busy.value) return;
   const input = event.target as HTMLInputElement;
   file.value = input.files?.[0] ?? null;
+  input.value = "";
   upload();
 }
 
@@ -104,16 +111,22 @@ async function createTask() {
 }
 
 async function upload() {
-  if (!file.value || !taskId.value) return;
+  if (busy.value || !file.value || !taskId.value) return;
   busy.value = true;
+  sheets.value = [];
+  uploadError.value = "";
+  uploadController = new AbortController();
   try {
-    const result = await uploadMutation.mutateAsync({ id: taskId.value, source: file.value });
+    const result = await uploadMutation.mutateAsync({ id: taskId.value, source: file.value, signal: uploadController.signal });
     sheets.value = result.sheets;
     message.success("文件识别完成");
   } catch (error: unknown) {
+    uploadError.value = errorMessage(error);
     message.error(errorMessage(error));
   } finally {
     busy.value = false;
+    uploadStage.value = "";
+    uploadController = null;
   }
 }
 
@@ -289,7 +302,7 @@ async function exportFile(cleanOnly: boolean) {
     <n-tag v-if="taskId" type="info" round>任务 {{ taskId }}</n-tag>
   </div>
 
-  <n-spin :show="busy">
+  <n-spin :show="busy" :description="uploadStage || undefined">
     <n-card v-if="step === 1" title="创建清洗批次" class="shadow-sm">
       <p class="mb-5 text-slate-500">请选择本次数据对应的业务类型。</p>
       <n-space>
@@ -300,7 +313,8 @@ async function exportFile(cleanOnly: boolean) {
     </n-card>
 
     <n-card v-else-if="step === 2" title="上传原始文件" class="shadow-sm">
-      <input type="file" accept=".csv,.xls,.xlsx" class="mb-5 block w-full rounded border border-dashed border-slate-300 bg-white p-8" @change="handleFileChange" />
+      <input type="file" accept=".csv,.xls,.xlsx" :disabled="busy" class="mb-5 block w-full rounded border border-dashed border-slate-300 bg-white p-8" @change="handleFileChange" />
+      <n-alert v-if="uploadError" type="error" class="mb-5">{{ uploadError }}</n-alert>
       <n-alert v-if="sheets.length" type="success" title="文件识别完成" class="mb-4">请选择要清洗的工作表。</n-alert>
       <div v-for="sheet in sheets" :key="sheet.name" class="mb-3 flex items-center justify-between rounded-lg border bg-white p-4">
         <div>

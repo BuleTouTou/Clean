@@ -1,4 +1,5 @@
 import * as generated from "./generated/services/general";
+import { uploadFile } from "./upload";
 
 export type BatchKind = "sale" | "rent";
 export interface SheetInfo { name: string; hidden: boolean; rows: number; cols: number; headerRow: number; preview: string[][]; }
@@ -76,22 +77,7 @@ export const api = {
   resetUserPassword: (userId: number, initialPassword: string) => request<{ user: UserInfo }>(`/api/users/${encodeURIComponent(String(userId))}/reset-password`, { method: "POST", body: JSON.stringify({ initialPassword }) }),
   status: () => send<Record<string, unknown>>(generated.getStatus()),
   createTask: (kind: BatchKind) => send<{ taskId: string; headers: string[] }>(generated.createTask({ data: { kind } })),
-  upload: (taskId: string, file: File) => {
-    // Alova's fetch adapter does not treat File as a special request body in
-    // all environments and may JSON-serialize it to `{}`. Wrap it as Blob so
-    // the original XLSX bytes are sent unchanged.
-    const body = new Blob([file], { type: file.type || "application/octet-stream" });
-    return send<UploadResponse>(
-      generated.uploadSourceFile({
-        data: body,
-        headers: {
-          "Content-Type": body.type,
-          "X-Task-Id": taskId,
-          "X-Filename": encodeURIComponent(file.name),
-        },
-      }),
-    );
-  },
+  upload: uploadFile,
   selectSheet: (taskId: string, sheet: SheetInfo) => send<SelectSheetResponse>(generated.selectSheet({ data: { taskId, sheet: sheet.name, headerRow: sheet.headerRow } })),
   mapping: (taskId: string, mapping: Record<string, string>) => send<MappingResponse>(generated.saveMapping({ data: { taskId, mapping } })),
   review: (taskId: string, selected: Record<string, string>, entrustDate: string, selectionMethods: Record<string, EstateSelectionMethod> = {}) => send<{ ok: boolean }>(generated.reviewEstate({ data: { taskId, selected, selectionMethods, entrustDate } })),

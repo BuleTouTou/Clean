@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlparse, unquote
 import openpyxl
 from .db import init_db, load_setting, save_report, save_setting
 from .storage import get_storage
+from .workbook_preview import inspect_xlsx
 
 # core.py 位于 backend/ 包内，项目根目录是其父目录。
 ROOT = Path(__file__).resolve().parent.parent
@@ -185,14 +186,7 @@ def inspect_upload(path):
                        "preview":[list(map(str,r[:20])) for r in rows[:5]], "encoding":enc, "delimiter":delim})
     else:
         if ext == ".xls": path=convert_xls(path)
-        wb=openpyxl.load_workbook(path, read_only=False, data_only=True)
-        for ws in wb.worksheets:
-            sample=list(ws.iter_rows(min_row=1,max_row=min(ws.max_row,30),values_only=True)); hi=detect_header(sample)
-            value_rows=[cell.row for cell in ws._cells.values() if cell.value not in (None,"")]
-            last_value_row=max(value_rows,default=hi+1)
-            sheets.append({"name":ws.title,"hidden":ws.sheet_state!="visible","rows":max(0,last_value_row-hi-1),"cols":ws.max_column,
-                           "headerRow":hi+1,"preview":[["" if v is None else str(v) for v in r[:20]] for r in sample[:5]],
-                           "merged":[str(x) for x in list(ws.merged_cells.ranges)[:50]]})
+        sheets=inspect_xlsx(path, detect_header)
     return path, sheets
 
 def read_table(path, sheet, header_row):

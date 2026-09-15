@@ -1,0 +1,6 @@
+services:
+  app:
+    image: ${CLEAN_IMAGE:-housing-cleaner:ecs-20260915}
+    platform: linux/amd64
+    build:
+      context: .

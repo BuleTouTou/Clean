@@ -1,0 +1,54 @@
+name: clean-prod
+
+x-runtime: &runtime
+  image: ${CLEAN_IMAGE:?set CLEAN_IMAGE}
+  env_file: .env.production
+  environment:
+    APP_ENV: production
+    ENV_FILE: /dev/null
+    DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
+    DB_SCHEMA: clean
+    STORAGE_BACKEND: minio
+    MINIO_BUCKET: clean
+    MINIO_ENDPOINT: ${MINIO_ENDPOINT:?set MINIO_ENDPOINT}
+    MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?set MINIO_ACCESS_KEY}
+    MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?set MINIO_SECRET_KEY}
+    WORK_DIR: /tmp/housing-cleaner
+    SESSION_COOKIE_SECURE: "true"
+    ADMIN_INITIAL_PASSWORD: ${ADMIN_INITIAL_PASSWORD:?set ADMIN_INITIAL_PASSWORD}
+  networks:
+    - infrastructure
+
+services:
+  bootstrap:
+    <<: *runtime
+    command: ["python", "-m", "backend.infra"]
+    restart: "no"
+  migrate:
+    <<: *runtime
+    command: ["python", "-m", "alembic", "-c", "backend/alembic.ini", "upgrade", "head"]
+    restart: "no"
+  app:
+    <<: *runtime
+    ports:
+      - "127.0.0.1:${APP_PORT:-18765}:8765"
+    volumes:
+      - work_data:/tmp/housing-cleaner
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8765/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+networks:
+  infrastructure:
+    external: true
+    name: ${INFRA_NETWORK:?set INFRA_NETWORK}
+volumes:
+  work_data:

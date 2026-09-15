@@ -3,7 +3,8 @@ from __future__ import annotations
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import create_engine, pool
+from sqlalchemy import create_engine, inspect, pool
+from sqlalchemy.schema import CreateSchema
 
 from backend.db import Base, get_database_connect_args, get_database_schema, get_database_url
 
@@ -38,6 +39,10 @@ def run_migrations_online() -> None:
         connect_args=get_database_connect_args(database_url),
     )
     with connectable.connect() as connection:
+        if database_schema:
+            if not inspect(connection).has_schema(database_schema):
+                connection.execute(CreateSchema(database_schema, if_not_exists=True))
+            connection.commit()
         context.configure(
             connection=connection,
             target_metadata=target_metadata,

@@ -46,7 +46,7 @@ def get_database_connect_args(url: str | None = None) -> dict[str, Any]:
         return {"check_same_thread": False}
     schema = get_database_schema()
     if schema and database_url.startswith(("postgres://", "postgresql://", "postgresql+")):
-        return {"options": f"-csearch_path={schema},public"}
+        return {"options": f"-csearch_path={schema}"}
     return {}
 
 

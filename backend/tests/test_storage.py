@@ -1,88 +1,36 @@
 from __future__ import annotations
 
-from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
-from backend.storage import CloudBaseStorage, StorageConfigError, get_storage
+from backend.storage import MinioStorage, StorageConfigError, get_storage
 
 
-class FakeBody:
-    def __init__(self, content: bytes):
-        self.content = content
-        self.offset = 0
-        self.closed = False
-
-    def get_raw_stream(self):
-        return self
-
-    def read(self, size: int) -> bytes:
-        chunk = self.content[self.offset : self.offset + size]
-        self.offset += len(chunk)
-        return chunk
-
-    def close(self) -> None:
-        self.closed = True
+def test_private_minio_stream_releases_connection_on_read_failure() -> None:
+    storage = MinioStorage('http://minio:9000', 'test', 'test-secret', 'clean', False)
+    response = Mock()
+    response.read.side_effect = [b'abc', OSError('interrupted')]
+    storage.client = Mock()
+    storage.client.get_object.return_value = response
+    iterator = storage.iter_object('reports/example.xlsx', chunk_size=3)
+    assert next(iterator) == b'abc'
+    with pytest.raises(OSError):
+        next(iterator)
+    response.close.assert_called_once()
+    response.release_conn.assert_called_once()
+    storage.client.get_object.assert_called_once_with('clean', 'reports/example.xlsx')
 
 
-class FakeCosClient:
-    def __init__(self):
-        self.upload: dict[str, object] | None = None
-        self.download: dict[str, object] | None = None
-        self.body = FakeBody(b"abcdef")
-
-    def upload_file(self, **kwargs):
-        self.upload = kwargs
-        return {"ETag": '"abc123"'}
-
-    def get_object(self, **kwargs):
-        self.download = kwargs
-        return {"Body": self.body}
+def test_cloudbase_config_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('STORAGE_BACKEND', 'cloudbase')
+    with pytest.raises(StorageConfigError, match='不支持'):
+        get_storage()
 
 
-def test_cloudbase_storage_applies_clean_prefix(tmp_path: Path) -> None:
-    source = tmp_path / "report.xlsx"
-    source.write_bytes(b"xlsx")
-    client = FakeCosClient()
-    storage = CloudBaseStorage(
-        region="ap-shanghai",
-        secret_id="test-id",
-        secret_key="test-key",
-        bucket="example-123",
-        prefix="clean",
-        client=client,
-    )
-
-    uploaded = storage.upload_file(source, "housing-cleaner/users/admin/task/report.xlsx")
-
-    assert uploaded["objectKey"] == "clean/housing-cleaner/users/admin/task/report.xlsx"
-    assert uploaded["url"] == "cos://example-123/clean/housing-cleaner/users/admin/task/report.xlsx"
-    assert uploaded["etag"] == "abc123"
-    assert client.upload is not None
-    assert client.upload["Key"] == uploaded["objectKey"]
-
-
-def test_cloudbase_storage_streams_prefixed_object() -> None:
-    client = FakeCosClient()
-    storage = CloudBaseStorage(
-        region="ap-shanghai",
-        secret_id="test-id",
-        secret_key="test-key",
-        bucket="example-123",
-        prefix="clean",
-        client=client,
-    )
-
-    assert b"".join(storage.iter_object("clean/reports/a.xlsx", chunk_size=2)) == b"abcdef"
-    assert client.download == {"Bucket": "example-123", "Key": "clean/reports/a.xlsx"}
-    assert client.body.closed is True
-
-
-def test_cloudbase_backend_requires_server_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("STORAGE_BACKEND", "cloudbase")
-    monkeypatch.setenv("CLOUDBASE_STORAGE_BUCKET", "example-123")
-    monkeypatch.delenv("TENCENTCLOUD_SECRETID", raising=False)
-    monkeypatch.delenv("TENCENTCLOUD_SECRETKEY", raising=False)
-
-    with pytest.raises(StorageConfigError, match="CloudBase 存储配置不完整"):
+def test_minio_requires_complete_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('STORAGE_BACKEND', 'minio')
+    monkeypatch.setenv('MINIO_ACCESS_KEY', '')
+    monkeypatch.setenv('MINIO_USERNAME', '')
+    with pytest.raises(StorageConfigError, match='未完整配置'):
         get_storage()

@@ -24,7 +24,7 @@ def test_postgresql_schema_is_added_to_search_path(monkeypatch: pytest.MonkeyPat
 
     assert get_database_schema() == "clean"
     assert get_database_connect_args("postgresql+psycopg://user:password@db:5432/postgres") == {
-        "options": "-csearch_path=clean,public"
+        "options": "-csearch_path=clean"
     }
 
 

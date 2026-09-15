@@ -417,6 +417,6 @@ uv run --project backend python backend/tests/test_real_data.py /path/to/source.
 
 部署依赖和操作说明见 [号码检测运行说明](specs/v0.2.0-phone-number-detection/operations.md)，验收范围见 [v0.2.0 验收记录](specs/v0.2.0-phone-number-detection/acceptance.md)。后台默认启用调度；测试环境可设置 `PHONE_WORKER_ENABLED=false`。不确定请求保留预算且不会自动重发。
 
-号码检测统一输出一个 Excel：原房源表（末列“号码状态”）、“号码异常”、“号码正常”。所选号码全部正常才进入正常表，其余进入异常及待复核表。页面筛选不改变导出范围。
+号码检测统一输出一个 Excel：原房源表（末列“号码状态”）、“号码异常”、“号码正常”。忽略未填写的电话；至少有一个已填写号码，且已填写号码全部正常才进入正常表，其余进入异常及待复核表。页面筛选不改变导出范围。
 
 号码检测已作为应用 v0.2.5 上线，部署及使用条件见 [生产发布记录](specs/v0.2.0-phone-number-detection/deployment.md)。

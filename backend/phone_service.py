@@ -299,10 +299,14 @@ def export(task_id, user, status=''):
         rows = row_results(session, task)['items']
         if status:
             raise HTTPException(400, '导出统一包含房源数据、号码异常、号码正常三个工作表；状态筛选仅用于页面预览')
-        normal_rows = {row['row'] for row in rows if row['numbers'] and all(n['status'] == 'NORMAL' for n in row['numbers'])}
+        normal_rows = set()
+        for row in rows:
+            filled_numbers = [number for number in row['numbers'] if number['status'] != 'MISSING']
+            if filled_numbers and all(number['status'] == 'NORMAL' for number in filled_numbers):
+                normal_rows.add(row['row'])
         snapshot = {'任务ID': task.id, '检测接口': 'PhoneNumberStatusForPublic', '快照时间': time.strftime('%Y-%m-%d %H:%M:%S %z'),
                     '任务状态': task.state, '正常房源行数': len(normal_rows), '异常及待复核房源行数': len(rows) - len(normal_rows), '金额口径': '已确认及可能计费请求，最终以阿里云账单为准',
-                    '占用金额（分）': task.used_cents, '说明': '所选范围全部号码正常的行归入号码正常，其余归入号码异常。未知、失败、未完成仅表示待复核，并非空号。分类仅含所选行；原表其余行未检测。只导出选中工作表；公式使用缓存值，无缓存时保留公式文本。状态仅代表检测时点。'}
+                    '占用金额（分）': task.used_cents, '说明': '忽略未填写的电话；至少有一个已填写号码，且已填写号码全部正常的行归入号码正常，其余归入号码异常。电话全部未填写、未知、失败、未完成仅表示待复核，并非空号。分类仅含所选行；原表其余行未检测。只导出选中工作表；公式使用缓存值，无缓存时保留公式文本。状态仅代表检测时点。'}
         data = tables.write_result(source, task.original_name, task.sheet, task.header_row, {row['row']: row['label'] for row in rows}, snapshot, normal_rows)
         artifact = put_artifact(session, task, data, f'{Path(task.original_name).stem[:80]}_号码检测{"_未完成" if any(n["status"] in {"PENDING","RUNNING"} for row in rows for n in row["numbers"]) else ""}_{time.strftime("%Y%m%d_%H%M%S")}_{task.id[:8]}.xlsx', 'result', snapshot)
         event(task, '导出三工作表快照', user.id)

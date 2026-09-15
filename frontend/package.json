@@ -1,7 +1,7 @@
 {
   "name": "housing-cleaner-frontend",
   "private": true,
-  "version": "0.2.5",
+  "version": "0.2.8",
   "type": "module",
   "scripts": {
     "test": "bun test src/upload.test.ts src/phone.test.ts",

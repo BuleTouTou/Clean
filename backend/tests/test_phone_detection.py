@@ -431,6 +431,44 @@ def test_three_sheet_export_partitions_complete_rows_and_keeps_order(user):
     assert wb['号码异常']['D4'].value=='未知'
 
 
+@pytest.mark.parametrize('first,second,expected_normal', [
+    ('NORMAL', 'MISSING', True),
+    ('MISSING', 'NORMAL', True),
+    ('NORMAL', 'NORMAL', True),
+    ('MISSING', 'MISSING', False),
+    *[('NORMAL', status, False) for status in (
+        'NOT_EXIST', 'SHUTDOWN', 'POWER_OFF', 'SUSPECTED_POWER_OFF', 'BUSY',
+        'UNKNOWN', 'FAILED', 'PENDING', 'RUNNING', 'INVALID', 'INCOMPLETE', 'UNSUPPORTED',
+    )],
+])
+def test_export_ignores_only_missing_phones(user, first, second, expected_normal):
+    phones = ['13800000001', '13800000002']
+    values = [None if status == 'MISSING' else phone for phone, status in zip(phones, (first, second))]
+    source = file_bytes([['房源编号', '业主电话1', '业主电话2'], ['A', *values]])
+    task_id = svc.create(source, '房源.xlsx', svc.uid(), user)
+    svc.configure_task(task_id, user, '出售', 1, 2, 2, [2, 3])
+    with get_session_factory()() as session, session.begin():
+        for number in session.scalars(select(PhoneNumber).where(PhoneNumber.task_id == task_id)):
+            number.status = dict(zip(phones, (first, second)))[number.phone]
+    artifact = svc.export(task_id, user)
+    _, data = svc.download(task_id, artifact['id'], user)
+    wb = load_workbook(io.BytesIO(data))
+    assert wb.sheetnames == ['出售', '号码异常', '号码正常']
+    assert wb['号码正常'].max_row == (2 if expected_normal else 1)
+    assert wb['号码异常'].max_row == (1 if expected_normal else 2)
+    target = wb['号码正常' if expected_normal else '号码异常']
+    assert list(target.values)[1] == list(wb['出售'].values)[1]
+    assert [wb['出售'].cell(2, col).value for col in (2, 3)] == values
+    if 'MISSING' in (first, second):
+        assert '未填写' in target['D2'].value
+    with get_session_factory()() as session:
+        saved = session.get(PhoneArtifact, artifact['id'])
+        assert saved.snapshot['正常房源行数'] == int(expected_normal)
+        assert saved.snapshot['异常及待复核房源行数'] == int(not expected_normal)
+        assert '忽略未填写的电话' in saved.snapshot['说明']
+        assert not session.scalars(select(PhoneAttempt).where(PhoneAttempt.task_id == task_id)).all()
+
+
 def test_three_sheet_reserved_names_custom_header_range_and_formula_snapshot():
     wb=Workbook();ws=wb.active;ws.title='号码异常';ws.append(['说明'])
     ws.append(['房源','业主电话','金额'])

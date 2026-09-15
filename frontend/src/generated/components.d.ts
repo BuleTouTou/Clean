@@ -5,7 +5,7 @@
 /* oxlint-disable */
 /* oxcformat-ignore */
 /**
- * 房源数据清洗工具 - version 0.1.0
+ * 房源数据清洗工具 - version 0.1.1
  *
  * 本地运行的北京房源数据清洗服务
  *
@@ -18,6 +18,76 @@
  *
  * **Do not edit the file manually.**
  */
+export interface ActionRequest {
+  /**
+   * Action
+   * ---
+   */
+
+  action: 'start' | 'pause' | 'resume' | 'cancel' | 'retry';
+  /**
+   * Budgetcents
+   * ---
+   */
+
+  budgetCents?: number;
+}
+export interface ArtifactView {
+  /**
+   * Id
+   * ---
+   */
+
+  id: string;
+  /**
+   * Name
+   * ---
+   */
+
+  name: string;
+  /**
+   * Downloadurl
+   * ---
+   */
+
+  downloadUrl: string;
+}
+export interface Backend__app__ExportRequest {
+  /**
+   * Taskid
+   * ---
+   */
+
+  taskId: string;
+  /**
+   * Cleanonly
+   * ---
+   */
+
+  cleanOnly?: boolean;
+}
+export interface Backend__phone_api__ExportRequest {
+  /**
+   * Status
+   * ---
+   */
+
+  status?: string;
+}
+export interface Body_phoneUpload {
+  /**
+   * File
+   * ---
+   */
+
+  file: string;
+  /**
+   * Clientkey
+   * ---
+   */
+
+  clientKey: string;
+}
 export interface ChangePasswordRequest {
   /**
    * Currentpassword
@@ -31,6 +101,14 @@ export interface ChangePasswordRequest {
    */
 
   newPassword: string;
+}
+export interface CloneRequest {
+  /**
+   * Clientkey
+   * ---
+   */
+
+  clientKey: string;
 }
 export interface CreateUserRequest {
   /**
@@ -52,19 +130,39 @@ export interface CreateUserRequest {
 
   initialPassword: string;
 }
-export interface ExportRequest {
+export interface Event {
   /**
-   * Taskid
+   * Time
    * ---
    */
 
-  taskId: string;
+  time: number;
   /**
-   * Cleanonly
+   * Action
    * ---
    */
 
-  cleanOnly?: boolean;
+  action: string;
+  /**
+   * Actor
+   * ---
+   */
+
+  actor: number;
+}
+export interface History {
+  /**
+   * Items
+   * ---
+   */
+
+  items: TaskView[];
+  /**
+   * Total
+   * ---
+   */
+
+  total: number;
 }
 export interface LoginRequest {
   /**
@@ -94,6 +192,88 @@ export interface MappingRequest {
 
   mapping: Record<string, string | string[]>;
 }
+export interface NumberView {
+  /**
+   * Column
+   * ---
+   */
+
+  column: number;
+  /**
+   * Ordinal
+   * ---
+   */
+
+  ordinal: number;
+  /**
+   * Phone
+   * ---
+   */
+
+  phone: string;
+  /**
+   * Status
+   * ---
+   */
+
+  status: string;
+  /**
+   * Reason
+   * ---
+   */
+
+  reason: string;
+  /**
+   * Detectedat
+   * ---
+   */
+
+  detectedAt: number | null;
+}
+export interface Preview {
+  /**
+   * Sheets
+   * ---
+   */
+
+  sheets?: SheetPreview[];
+  /**
+   * Rows
+   * ---
+   */
+
+  rows?: number;
+  /**
+   * Unique
+   * ---
+   */
+
+  unique?: number;
+  /**
+   * Occurrences
+   * ---
+   */
+
+  occurrences?: number;
+  /**
+   * Duplicates
+   * ---
+   */
+
+  duplicates?: number;
+  /**
+   * Local
+   * ---
+   */
+
+  local?: Record<string, number>;
+  /**
+   * Finalcounts
+   * ---
+   */
+
+  finalCounts?: Record<string, number>;
+}
 export interface ResetPasswordRequest {
   /**
    * Initialpassword
@@ -101,6 +281,20 @@ export interface ResetPasswordRequest {
    */
 
   initialPassword: string;
+}
+export interface Results {
+  /**
+   * Items
+   * ---
+   */
+
+  items: RowView[];
+  /**
+   * Total
+   * ---
+   */
+
+  total: number;
 }
 export interface ReviewRequest {
   /**
@@ -120,7 +314,13 @@ export interface ReviewRequest {
    * ---
    */
 
-  selectionMethods?: Record<string, 'manual' | 'batch-all' | 'batch-compatible'>;
+  selectionMethods?: Record<string, 'manual' | 'batch-all' | 'batch-compatible' | 'batch-manual'>;
+  /**
+   * Buildingselectionkinds
+   * ---
+   */
+
+  buildingSelectionKinds?: Record<string, 'dictionary' | 'custom' | 'unmatched'>;
   /**
    * Entrustdate
    * ---
@@ -133,6 +333,184 @@ export interface ReviewRequest {
    */
 
   persistRules?: boolean;
+}
+export interface RowView {
+  /**
+   * Row
+   * ---
+   */
+
+  row: number;
+  /**
+   * Cells
+   * ---
+   */
+
+  cells: string[];
+  /**
+   * Numbers
+   * ---
+   */
+
+  numbers: NumberView[];
+  /**
+   * Label
+   * ---
+   */
+
+  label: string;
+}
+export interface SelectRequest {
+  /**
+   * Sheet
+   * ---
+   */
+
+  sheet: string;
+  /**
+   * Headerrow
+   * ---
+   */
+
+  headerRow: number;
+  /**
+   * Startrow
+   * ---
+   */
+
+  startRow: number;
+  /**
+   * Endrow
+   * ---
+   */
+
+  endRow: number;
+  /**
+   * Columns
+   * ---
+   */
+
+  columns: number[];
+}
+export interface Settings {
+  /**
+   * Unitcents
+   * ---
+   */
+
+  unitCents: number;
+  /**
+   * Limitcents
+   * ---
+   */
+
+  limitCents: number;
+  /**
+   * Tasklimitcents
+   * ---
+   */
+
+  taskLimitCents: number;
+  /**
+   * Qps
+   * ---
+   */
+
+  qps: number;
+  /**
+   * Retentiondays
+   * ---
+   */
+
+  retentionDays: number;
+}
+export interface SettingsView {
+  /**
+   * Unitcents
+   * ---
+   */
+
+  unitCents: number;
+  /**
+   * Limitcents
+   * ---
+   */
+
+  limitCents: number;
+  /**
+   * Tasklimitcents
+   * ---
+   */
+
+  taskLimitCents: number;
+  /**
+   * Qps
+   * ---
+   */
+
+  qps: number;
+  /**
+   * Retentiondays
+   * ---
+   */
+
+  retentionDays: number;
+  /**
+   * Configured
+   * ---
+   */
+
+  configured: boolean;
+  /**
+   * Credentialsready
+   * ---
+   */
+
+  credentialsReady: boolean;
+  /**
+   * Providerstate
+   * ---
+   */
+
+  providerState: string;
+  /**
+   * Usedcents
+   * ---
+   */
+
+  usedCents: number;
+}
+export interface SheetPreview {
+  /**
+   * Name
+   * ---
+   */
+
+  name: string;
+  /**
+   * Rows
+   * ---
+   */
+
+  rows: number;
+  /**
+   * Columns
+   * ---
+   */
+
+  columns: number;
+  /**
+   * Hidden
+   * ---
+   */
+
+  hidden: boolean;
+  /**
+   * Preview
+   * ---
+   */
+
+  preview: string[][];
 }
 export interface SheetRequest {
   /**
@@ -154,6 +532,20 @@ export interface SheetRequest {
 
   headerRow: number;
 }
+export interface SourceRequest {
+  /**
+   * Clientkey
+   * ---
+   */
+
+  clientKey: string;
+  /**
+   * Reportid
+   * ---
+   */
+
+  reportId: number;
+}
 export interface TaskRequest {
   /**
    * Kind
@@ -161,4 +553,162 @@ export interface TaskRequest {
    */
 
   kind: 'sale' | 'rent';
+}
+export interface TaskView {
+  /**
+   * Id
+   * ---
+   */
+
+  id: string;
+  /**
+   * Name
+   * ---
+   */
+
+  name: string;
+  /**
+   * State
+   * ---
+   */
+
+  state: string;
+  /**
+   * Reason
+   * ---
+   */
+
+  reason: string;
+  /**
+   * Sourcereportid
+   * ---
+   */
+
+  sourceReportId: number | null;
+  /**
+   * Createdat
+   * ---
+   */
+
+  createdAt: number;
+  /**
+   * Expiresat
+   * ---
+   */
+
+  expiresAt: number;
+  /**
+   * Expired
+   * ---
+   */
+
+  expired: boolean;
+  /**
+   * Sheet
+   * ---
+   */
+
+  sheet: string;
+  /**
+   * Headerrow
+   * ---
+   */
+
+  headerRow: number;
+  /**
+   * Startrow
+   * ---
+   */
+
+  startRow: number;
+  /**
+   * Endrow
+   * ---
+   */
+
+  endRow: number;
+  /**
+   * Columns
+   * ---
+   */
+
+  columns: number[];
+  /**
+   * Headers
+   * ---
+   */
+
+  headers: string[];
+  /**
+   * Preview
+   * ---
+   */
+
+  preview: Preview;
+  /**
+   * Counts
+   * ---
+   */
+
+  counts: Record<string, number>;
+  /**
+   * Unitcents
+   * ---
+   */
+
+  unitCents: number;
+  /**
+   * Budgetcents
+   * ---
+   */
+
+  budgetCents: number;
+  /**
+   * Usedcents
+   * ---
+   */
+
+  usedCents: number;
+  /**
+   * Events
+   * ---
+   */
+
+  events: Event[];
+  /**
+   * Ownerid
+   * ---
+   */
+
+  ownerId: number;
+  /**
+   * Billing
+   * ---
+   */
+
+  billing: Record<string, number>;
+  /**
+   * Artifacts
+   * ---
+   */
+
+  artifacts: ArtifactView[];
+  /**
+   * Startedat
+   * ---
+   */
+
+  startedAt: number | null;
+  /**
+   * Completedat
+   * ---
+   */
+
+  completedAt: number | null;
+  /**
+   * Completedrows
+   * ---
+   */
+
+  completedRows: number;
 }

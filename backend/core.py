@@ -38,7 +38,7 @@ FILES = {
     "sale": "售房数据导入模版.xlsx",
     "rent": "租房数据导入模版 .xlsx",
 }
-RULE_VERSION = "1.0.0"
+RULE_VERSION = "1.3.0"
 TASKS: dict[str, dict] = {}
 DOWNLOADS: dict[str, Path] = {}
 
@@ -178,7 +178,7 @@ def convert_xls(path):
         return target
     raise ValueError("旧版 XLS 需要本机安装 LibreOffice；请另存为 XLSX 后重试")
 
-def inspect_upload(path):
+def inspect_upload(path, progress=None):
     ext = path.suffix.lower(); sheets=[]
     if ext == ".csv":
         rows, enc, delim = csv_rows(path); hi=detect_header(rows); width=max((len(r) for r in rows), default=0)
@@ -186,7 +186,7 @@ def inspect_upload(path):
                        "preview":[list(map(str,r[:20])) for r in rows[:5]], "encoding":enc, "delimiter":delim})
     else:
         if ext == ".xls": path=convert_xls(path)
-        sheets=inspect_xlsx(path, detect_header)
+        sheets=inspect_xlsx(path, detect_header, progress)
     return path, sheets
 
 def read_table(path, sheet, header_row):
@@ -360,7 +360,7 @@ def group_estate_reviews(reviews):
         group["rows"]=sorted(group["rows"])
         group["buildingCount"]=len(group["buildings"])
         group["unresolvedCount"]=len(group["buildings"])
-        group["candidates"]=sorted(candidates,key=lambda item:(not item["canApplyAll"],-item["coverageCount"],-item["score"],item["outputName"]))
+        group["candidates"]=sorted(candidates,key=lambda item:(not item["canApplyAll"],-item["coverageCount"],-item["uniqueCoverageCount"],-item["score"],item["outputName"],item["id"]))
         result.append(group)
     return result
 
@@ -444,14 +444,21 @@ def estate_review(task):
         source_candidates=name_candidates
         if source_candidates:
             scored_candidates=[{**candidate,"score":1.0} for candidate in source_candidates]
-        else:
+        # 同名但栋座不覆盖时仍需召回相关楼盘，精确名称不能截断人工审核候选。
+        if not source_candidates or (raw_build and all(candidate_for_building(e,raw_build,unit_catalog)["buildingState"]=="incompatible" for e in source_candidates)):
+            related=[]; fuzzy=[]
+            raw_name=estate_norm(raw,True)
             for e in estates:
                 names=set(estate_match_names(e))
                 for p in building_courtyard_prefixes(unit_index.get(e["楼盘"],{})):
                     names.update(name+p for name in estate_match_names(e))
                 score=max(SequenceMatcher(None,estate_norm(match_text,True),estate_norm(name,True)).ratio() for name in names)
-                if score>=.35: scored_candidates.append({**e,"score":round(score,3)})
-            scored_candidates=sorted(scored_candidates,key=lambda candidate:candidate["score"],reverse=True)[:8]
+                item={**e,"score":round(score,3)}
+                if raw_name and any(raw_name in estate_norm(name,True) for name in names): related.append(item)
+                elif score>=.35: fuzzy.append(item)
+            # 包含原名的楼盘全部保留；其他模糊结果先按栋座兼容性排序再限量。
+            fuzzy.sort(key=lambda candidate:(candidate_for_building(candidate,raw_build,unit_catalog)["buildingState"] not in ("unique","compatible"),-candidate["score"],candidate["candidate_id"]))
+            scored_candidates.extend(related or fuzzy[:8])
         candidates=[]
         for candidate in unique_estates(scored_candidates):
             scored=next((item.get("score",0) for item in scored_candidates if item["candidate_id"]==candidate["candidate_id"]),0)
@@ -463,6 +470,51 @@ def estate_review(task):
     grouped_reviews=group_estate_reviews(reviews)
     task["estate_auto"]=auto; task["estate_reviews"]=reviews; task["estate_review_groups"]=grouped_reviews
     return grouped_reviews, []
+
+
+def estate_group_reviews(task, group_key):
+    reviews=[review for review in task.get("estate_reviews",[]) if (estate_norm(review.get("raw",""),True) or "__empty_community__")==group_key]
+    if not reviews: raise ValueError("小区审核组不存在，请重新检查楼盘")
+    return reviews
+
+
+def dictionary_candidate_reviews(reviews, estates, catalog):
+    """为检索结果计算逐栋兼容性，不更改选择和已确认规则。"""
+    result=[]
+    for review in reviews:
+        candidates=[]
+        for estate in estates:
+            prefix=community_building_prefix(review["raw"],estate,catalog["by_estate"])
+            candidates.append({**candidate_for_building(estate,review.get("rawBuilding",""),catalog),"community_building_prefix":prefix})
+        result.append({**review,"candidates":candidates})
+    return result
+
+
+def search_estate_dictionary(task, group_key, query, page=1, page_size=20):
+    reviews=estate_group_reviews(task,group_key)
+    needle=estate_norm(query,True)
+    if not needle: return {"items":[],"total":0,"page":page,"pageSize":page_size}
+    estates=[]
+    for estate in unique_estates(load_estates()):
+        names=[estate_norm(name,True) for name in estate_match_names(estate)]
+        if any(needle in name for name in names):
+            estates.append({**estate,"score":1.0 if needle in names else .5})
+    groups=group_estate_reviews(dictionary_candidate_reviews(reviews,estates,load_unit_catalog()))
+    candidates=groups[0]["candidates"]
+    start=(page-1)*page_size
+    return {"items":candidates[start:start+page_size],"total":len(candidates),"page":page,"pageSize":page_size}
+
+
+def add_estate_dictionary_candidate(task, group_key, candidate_id):
+    reviews=estate_group_reviews(task,group_key)
+    estate=next((item for item in unique_estates(load_estates()) if item["candidate_id"]==candidate_id),None)
+    if estate is None: raise ValueError("楼盘字典候选无效")
+    prepared=dictionary_candidate_reviews(reviews,[{**estate,"score":0.0}],load_unit_catalog())
+    for review,extra in zip(reviews,prepared):
+        if not any(item["candidate_id"]==candidate_id for item in review["candidates"]):
+            review["candidates"].extend(extra["candidates"])
+    task["estate_review_groups"]=group_estate_reviews(task["estate_reviews"])
+    return next(group for group in task["estate_review_groups"] if group["key"]==group_key)
 
 def stable_grade(seed): return ["A类","B类","C类"][int(hashlib.sha256(seed.encode("utf-8")).hexdigest(),16)%3]
 
@@ -480,13 +532,52 @@ def building_core(v):
     numbers=re.findall(r"\d+",s)
     return str(int(numbers[-1])) if numbers else ""
 
+def suggest_building_name(value, suffix="号楼"):
+    """只规范可明确识别的单栋名称，不从地址、房号或范围中截取楼号。"""
+    raw=unicodedata.normalize("NFKC",str(value if value is not None else "")).strip()
+    number=r"(?:[0-9]+[A-Za-z]?|[A-Za-z]+(?:-?[0-9]+)?|[零〇一二三四五六七八九十百两]+)"
+    prefix=r"(?:(?:[A-Za-z0-9一二三四五六七八九十东西南北中]+区|[0-9]+号院)\s*)*"
+    match=re.fullmatch(rf"({prefix})({number})\s*(?:号楼|号栋|号幢|号座|栋|幢|座|楼|号|#)?",raw)
+    if not match: return ""
+    identifier=match.group(2)
+    if identifier.isascii() and identifier.isdigit():
+        identifier=identifier.lstrip("0") or "0"
+    return re.sub(r"\s+","",match.group(1))+identifier+suffix
+
+def building_style_reference(buildings, source):
+    """格式参考必须来自同一期名字典；混合或未知写法不按多数强选。"""
+    values=sorted(set(buildings),key=lambda value:(building_core(value).zfill(8),value))
+    styles=set()
+    for value in values:
+        if not suggest_building_name(value):
+            styles.add(None)
+            continue
+        match=re.search(r"(号楼|号栋|号幢|号座|栋|幢|座|楼|号|#)$",unicodedata.normalize("NFKC",value).strip())
+        styles.add(match.group(1) if match else "")
+    examples=values[:3]
+    if values and len(styles)==1 and None not in styles:
+        suffix=next(iter(styles))
+        basis=f"参考{source}的 {len(values)} 个栋座（{'、'.join(examples)}），建议使用 XX{suffix}"
+    else:
+        suffix="号楼"
+        reason="暂无同楼盘同一期名的栋座参考" if not values else "参考栋座写法混杂或无法明确识别"
+        basis=reason+"，暂按 XX号楼建议，可手动修改"
+    return {"suffix":suffix,"basis":basis,"examples":examples}
+
 def matching_buildings(raw_building, buildings):
     raw=str(raw_building or "").strip()
     if not raw: return []
     exact=[building for building in buildings if norm(building)==norm(raw)]
     if exact: return exact
     raw_core=building_core(raw)
-    return [building for building in buildings if raw_core and building_core(building)==raw_core]
+    # 核心数字不能吞掉 A/B 座、分区或院号等身份信息。
+    def compatible_identity(building):
+        if not suggest_building_name(raw) or not suggest_building_name(building): return False
+        if re.search(r"[A-Za-z区院十百]",raw+building):
+            suggestion=suggest_building_name(raw)
+            return bool(suggestion and norm(suggestion)==norm(suggest_building_name(building)))
+        return bool(raw_core and building_core(building)==raw_core)
+    return [building for building in buildings if compatible_identity(building)]
 
 @lru_cache(maxsize=4)
 def _load_unit_catalog(signature):
@@ -538,10 +629,10 @@ def estate_building_compatibility(estate, raw_building, catalog=None):
     state="unique" if compatible_phases=={phase_key} else "compatible"
     return {"state":state,"matchedBuildings":phase_matches,"phases":phase_names}
 
-SELECTION_METHODS={"manual","batch-all","batch-compatible"}
+SELECTION_METHODS={"manual","batch-all","batch-compatible","batch-manual"}
 
 def selection_method_label(value):
-    return {"manual":"人工确认","batch-all":"批量确认全部","batch-compatible":"批量确认兼容栋座"}.get(value,"人工确认")
+    return {"manual":"人工确认","batch-all":"批量确认全部","batch-compatible":"批量确认兼容栋座","batch-manual":"批量人工确认楼盘"}.get(value,"人工确认")
 
 def apply_estate_selections(task, selected=None, selection_methods=None):
     selected=selected or {}; selection_methods=selection_methods or {}; reviews=task.get("estate_reviews",[])
@@ -595,20 +686,65 @@ def building_review(task, estate_selected, selection_methods=None):
     for row in task["rows"]:
         raw_build=" ".join(str(row.get(s) or "").strip() for s in building_sources).strip()
         raw_comm=" ".join(str(row.get(s) or "").strip() for s in community_sources).strip(); decision=decisions.get(community_decision_key(raw_comm,raw_build),decisions.get(raw_comm))
-        if decision and raw_build:
+        if decision and (raw_build or building_sources):
             estate_info=decision["estate"]; estate=estate_info["楼盘"]; display=estate_output_name(estate_info); raw_build=merge_building_prefix(decision.get("community_building_prefix"),raw_build); groups.setdefault((estate,display,estate_info.get("期名",""),raw_build),[]).append(row["_row"])
         elif decision and decision.get("community_building_prefix"):
             estate_info=decision["estate"]; estate=estate_info["楼盘"]; display=estate_output_name(estate_info); raw_build=decision["community_building_prefix"]; groups.setdefault((estate,display,estate_info.get("期名",""),raw_build),[]).append(row["_row"])
+    previous={item["key"]:item for item in task.get("building_reviews",[])}
+    # 样式参考使用严格的楼盘/期名范围，不能复用匹配索引的跨期回退。
+    style_catalogs={}; covered={}
+    for estate,display,phase,raw in groups:
+        identity=(estate,display,phase)
+        if identity not in style_catalogs:
+            style_catalogs[identity]=catalog["by_estate_phase"].get((estate_norm(estate,True),estate_norm(phase,True)),{})
+        dictionary=style_catalogs[identity]
+        matches=matching_buildings(raw,dictionary)
+        saved=previous.get(display+"|"+raw,{})
+        if saved.get("selectionKind")=="dictionary" and saved.get("selected") in dictionary:
+            covered.setdefault(identity,set()).add(saved["selected"])
+        elif len(matches)==1:
+            covered.setdefault(identity,set()).add(matches[0])
+    styles={identity:building_style_reference(covered.get(identity) or dictionary,"本批次同楼盘同一期名已覆盖" if covered.get(identity) else "同楼盘同一期名字典") for identity,dictionary in style_catalogs.items()}
     reviews=[]
     for (estate,display,phase,raw),rownums in groups.items():
-        buildings=list(phase_building_index({"楼盘":estate,"期名":phase},catalog)); exact=[b for b in buildings if norm(b)==norm(raw)]; core=[b for b in buildings if building_core(b) and building_core(b)==building_core(raw)]
-        candidates=exact or core
-        if len(candidates)==1: continue
+        buildings=list(phase_building_index({"楼盘":estate,"期名":phase},catalog))
+        candidates=matching_buildings(raw,buildings)
+        saved=previous.get(display+"|"+raw,{})
+        saved_custom=saved.get("selectionKind")=="custom" and saved.get("confirmed") and bool(saved.get("selected"))
+        if len(candidates)==1 and not saved_custom: continue
+        allow_custom=not candidates or bool(saved_custom)
         if not candidates:
             candidates=[b for _,b in sorted(((SequenceMatcher(None,norm(raw,True),norm(b,True)).ratio(),b) for b in buildings),reverse=True)[:8]]
-        reviews.append({"key":display+"|"+raw,"estate":display,"base_estate":estate,"raw":raw,"rows":rownums,"candidates":candidates,"reason":"多个候选" if len(exact or core)>1 else "无法自动确认","selected":""})
+        style=styles[(estate,display,phase)]
+        item={"key":display+"|"+raw,"estate":display,"base_estate":estate,"raw":raw,"rows":rownums,"candidates":candidates,"reason":"栋座未覆盖，待确认" if allow_custom else "多个候选，待确认","suggested":suggest_building_name(raw,style["suffix"]) if allow_custom else "","suggestionBasis":style["basis"] if allow_custom else "","allowCustom":allow_custom,"selected":"","selectionKind":"","confirmed":False}
+        mode=saved.get("selectionKind") or ("dictionary" if saved.get("selected") else "")
+        if (mode=="custom" and allow_custom and saved.get("selected")) or (mode=="dictionary" and saved.get("selected") in candidates) or mode=="unmatched":
+            item.update(selected=saved.get("selected",""),selectionKind=mode,confirmed=True)
+        reviews.append(item)
     task["building_reviews"]=reviews
     return reviews
+
+def confirm_buildings(task, selected, selection_kinds=None):
+    """验证整批后再写入，避免部分更新以及把建议误当作已确认结果。"""
+    selection_kinds=selection_kinds or {}
+    reviews={item["key"]:item for item in task.get("building_reviews",[])}
+    if (set(selected)|set(selection_kinds))-set(reviews): raise ValueError("栋座审核项无效，请重新加载审核")
+    updates=[]
+    for key,item in reviews.items():
+        if key not in selected and key not in selection_kinds:
+            continue  # 兼容旧客户端；已有确认不能被缺失字段清空。
+        value=selected.get(key,"").strip()
+        mode=selection_kinds.get(key) or ("dictionary" if value else "unmatched")
+        if mode not in ("dictionary","custom","unmatched"): raise ValueError("栋座确认方式无效")
+        if mode=="dictionary" and value not in item["candidates"]: raise ValueError("栋座候选无效")
+        if mode=="custom":
+            if not item.get("allowCustom"): raise ValueError("仅字典未覆盖栋座允许手工填写")
+            if not value: raise ValueError("请填写最终栋座，或选择暂不匹配")
+            if len(value)>100 or any(unicodedata.category(c)=="Cc" for c in value): raise ValueError("栋座须为不超过100字的单行文本")
+        if mode=="unmatched": value=""
+        updates.append((item,value,mode))
+    for item,value,mode in updates:
+        item.update(selected=value,selectionKind=mode,confirmed=True)
 
 def save_rules(task):
     rules=jload(RULES_FILE,{"mappings":{},"estates":{},"buildings":{},"units":{}})
@@ -617,7 +753,7 @@ def save_rules(task):
         candidate=resolve_estate_candidate(x.get("candidates",[]),x.get("selected",""))
         if candidate: rules.setdefault("estates",{})[x.get("key",x["raw"])]= {"candidateId":candidate["candidate_id"],"outputName":candidate["match_name"],"selectionMethod":x.get("selectionMethod","manual")}
     for x in task.get("building_reviews",[]):
-        if x.get("selected"): rules.setdefault("buildings",{})[x["key"]]=x["selected"]
+        if x.get("selected") and x.get("selectionKind")!="custom": rules.setdefault("buildings",{})[x["key"]]=x["selected"]
     jsave(RULES_FILE,rules)
 
 def rule_snapshot(task):
@@ -649,11 +785,17 @@ def rule_snapshot(task):
     building_rules=[
         {
             "原始键": review.get("key", ""),
+            "原始栋座": review.get("raw", ""),
+            "规范化建议": review.get("suggested", ""),
+            "建议依据": review.get("suggestionBasis", ""),
             "标准栋座": review.get("selected", ""),
+            "确认方式": "人工确认（字典未覆盖）" if review.get("selectionKind")=="custom" else "暂不匹配" if review.get("selectionKind")=="unmatched" else "字典候选确认",
+            "字典匹配": review.get("selectionKind", "dictionary")=="dictionary",
+            "影响行数": len(review.get("rows",[])),
             "是否人工确认": True,
         }
         for review in task.get("building_reviews", [])
-        if review.get("selected")
+        if review.get("confirmed") or review.get("selected")
     ]
     return {
         "版本": RULE_VERSION,
@@ -681,7 +823,7 @@ def build_output(task, clean_only=False):
         for t in (ts if isinstance(ts,list) else [ts]):
             if t and t!="__ignore__": src_by_target.setdefault(t,[]).append(s)
     decisions=confirmed_estates(task)
-    building_manual={x["key"]:x.get("selected","") for x in task.get("building_reviews",[]) if x.get("selected")}
+    building_manual={x["key"]:x for x in task.get("building_reviews",[])}
     audit=[]; exceptions=[]; output=[]; now=utc_now_iso(); unit_catalog=load_unit_catalog()
     community_sources=src_by_target.get("小区",[])
     for source in task["rows"]:
@@ -713,19 +855,20 @@ def build_output(task, clean_only=False):
             if raw_build!=original_build:
                 audit.append({"原始行号":source["_row"],"房源编号":record.get("房源编号",""),"字段名称":"栋幢","原始值":original_build,"最终值":raw_build,"使用的规则":"从小区名拆分几号院","字典来源":FILES["unit"],"匹配依据":raw_comm,"置信度":1,"是否人工确认":False,"操作时间":now,"规则版本":RULE_VERSION})
                 record["栋幢"]=raw_build
-            manual_build=building_manual.get(building_decision_key(e,raw_build),building_manual.get(e["楼盘"]+"|"+raw_build,""))
-            exact_build=[b for b in buildings if norm(b)==norm(raw_build)]
-            core_build=[b for b in buildings if building_core(b) and building_core(b)==building_core(raw_build)]
-            candidates=exact_build or core_build
-            if manual_build in buildings: chosen_build=manual_build
+            review=building_manual.get(building_decision_key(e,raw_build),building_manual.get(e["楼盘"]+"|"+raw_build,{}))
+            manual_build=review.get("selected","")
+            custom=review.get("selectionKind")=="custom" and review.get("confirmed") and review.get("allowCustom") and bool(manual_build)
+            candidates=matching_buildings(raw_build,buildings)
+            if custom: chosen_build=manual_build
+            elif manual_build in buildings: chosen_build=manual_build
             elif raw_build and len(candidates)==1: chosen_build=candidates[0]
             elif raw_build and len(candidates)>1: blocking.append("栋座存在多个冲突候选")
-            elif raw_build: blocking.append("栋座无法确认")
+            elif raw_build or review: blocking.append("栋座无法确认")
             if chosen_build:
-                if record.get("栋幢")!=chosen_build:
-                    audit.append({"原始行号":source["_row"],"房源编号":record.get("房源编号",""),"字段名称":"栋幢","原始值":record.get("栋幢",""),"最终值":chosen_build,"使用的规则":"栋座人工确认" if manual_build else "楼盘内唯一栋座规范","字典来源":FILES["unit"],"匹配依据":building_core(raw_build),"置信度":1,"是否人工确认":bool(manual_build),"操作时间":now,"规则版本":RULE_VERSION})
+                if record.get("栋幢")!=chosen_build or custom:
+                    audit.append({"原始行号":source["_row"],"房源编号":record.get("房源编号",""),"字段名称":"栋幢","原始值":record.get("栋幢",""),"最终值":chosen_build,"使用的规则":"人工确认（字典未覆盖）" if custom else "栋座人工确认" if manual_build else "楼盘内唯一栋座规范","字典来源":"人工填写，非字典匹配" if custom else FILES["unit"],"匹配依据":raw_build if custom else building_core(raw_build),"置信度":None if custom else 1,"是否人工确认":bool(manual_build),"操作时间":now,"规则版本":RULE_VERSION})
                     record["栋幢"]=chosen_build
-                raw_unit=str(record.get("单元") or "").strip(); units=buildings[chosen_build]
+                raw_unit=str(record.get("单元") or "").strip(); units=buildings.get(chosen_build,set()) if not custom else set()
                 unit_values=sorted({str(u).strip() for u in units if str("" if u is None else u).strip()})
                 zero_only=len(unit_values)==1 and numeric_core(unit_values[0])=="0"
                 exact_unit=[u for u in units if norm(u)==norm(raw_unit)]; core_unit=[u for u in units if numeric_core(u) and numeric_core(u)==numeric_core(raw_unit)]; uc=exact_unit or core_unit
@@ -735,7 +878,7 @@ def build_output(task, clean_only=False):
                         audit.append({"原始行号":source["_row"],"房源编号":record.get("房源编号",""),"字段名称":"单元","原始值":record.get("单元",""),"最终值":chosen_unit,"使用的规则":"栋座仅有零单元" if zero_only else "楼盘栋座内唯一单元规范","字典来源":FILES["unit"],"匹配依据":numeric_core(raw_unit),"置信度":1,"是否人工确认":False,"操作时间":now,"规则版本":RULE_VERSION})
                         record["单元"]=chosen_unit
                 elif raw_unit and len(uc)>1: blocking.append("单元存在多个冲突候选")
-                elif raw_unit: blocking.append("单元无法确认")
+                elif raw_unit: blocking.append("栋座字典未覆盖，单元未核验" if custom else "单元无法确认")
         else: blocking.append("楼盘无法确认")
         price="总价(万)" if kind=="sale" else "月租金"
         if record.get(price) in (None,""): blocking.append(f"完全缺失{price}")
@@ -893,7 +1036,7 @@ class Handler(BaseHTTPRequestHandler):
                 b=self.body(); task=get_task(b.get("taskId")); reviews=building_review(task,b.get("selected",{})); return self.send_json({"reviews":reviews})
             if path=="/api/building-confirm":
                 b=self.body(); task=get_task(b.get("taskId")); selected=b.get("selected",{})
-                for rv in task.get("building_reviews",[]): rv["selected"]=selected.get(rv["key"],"")
+                confirm_buildings(task,selected,b.get("buildingSelectionKinds",{}))
                 task["entrust_date"]=b.get("entrustDate",task["entrust_date"])
                 if b.get("persistRules",True): save_rules(task)
                 return self.send_json({"ok":True})

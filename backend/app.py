@@ -7,12 +7,13 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import quote, unquote
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 # 清洗算法集中在包内 core 模块。
 from . import core as legacy
@@ -53,13 +54,19 @@ class MappingRequest(TaskBody):
 
 class ReviewRequest(TaskBody):
     selected: dict[str, str] = Field(default_factory=dict)
-    selectionMethods: dict[str, Literal["manual", "batch-all", "batch-compatible"]] = Field(default_factory=dict)
+    selectionMethods: dict[str, Literal["manual", "batch-all", "batch-compatible", "batch-manual"]] = Field(default_factory=dict)
+    buildingSelectionKinds: dict[str, Literal["dictionary", "custom", "unmatched"]] = Field(default_factory=dict)
     entrustDate: str | None = None
     persistRules: bool = True
 
 
 class ExportRequest(TaskBody):
     cleanOnly: bool = False
+
+
+class EstateCandidateRequest(BaseModel):
+    groupKey: str = Field(min_length=1, max_length=500)
+    candidateId: str = Field(min_length=1, max_length=100)
 
 
 class LoginRequest(BaseModel):
@@ -88,12 +95,17 @@ SESSION_COOKIE = "cleaner_session"
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     ensure_admin()
-    yield
+    from .phone_service import start_worker
+    phone_stop = start_worker()
+    try:
+        yield
+    finally:
+        phone_stop.set()
 
 
 app = FastAPI(
     title="房源数据清洗工具",
-    version="0.1.1",
+    version="0.2.5",
     description="本地运行的北京房源数据清洗服务",
     lifespan=lifespan,
 )
@@ -321,7 +333,7 @@ async def upload(request: Request, user: User = Depends(ready_user)) -> dict[str
             raise HTTPException(status_code=429, detail="文件识别队列已满，请稍后重试")
         reserved = True
         task["upload_status"] = {"state": "receiving", "stage": "正在接收文件"}
-        for key in ("path", "source_path", "sheets", "source_artifact"):
+        for key in ("path", "source_path", "sheets", "source_artifact", "sheet", "header_row", "headers", "rows", "source_key", "sheet_result", "mapping", "estate_auto", "estate_reviews", "estate_review_groups", "building_reviews", "last_export"):
             task.pop(key, None)
         # Keep the original filename on disk while isolating each task in its
         # own directory to avoid collisions between uploads with the same name.
@@ -375,11 +387,19 @@ def upload_status(task_id: str, user: User = Depends(ready_user)) -> dict[str, A
 def select_sheet(body: SheetRequest, user: User = Depends(ready_user)) -> dict[str, Any]:
     try:
         task = owned_task(body.taskId, user)
+        if task.get("sheet") == body.sheet and task.get("header_row") == body.headerRow and "sheet_result" in task:
+            return task["sheet_result"]
+        if "path" not in task or not Path(task["path"]).is_file():
+            raise ValueError("原始文件已清理，请返回上传步骤重新上传后选择工作表")
         headers, rows = legacy.read_table(task["path"], body.sheet, body.headerRow)
         source_key = legacy.hashlib.sha256("|".join(map(legacy.norm, headers)).encode()).hexdigest()
-        task.update({"sheet": body.sheet, "header_row": body.headerRow, "headers": headers, "rows": rows, "source_key": source_key})
         targets = legacy.template_info(task["kind"])["headers"]
-        return {"headers": headers, "rows": len(rows), "suggestions": legacy.mapping_suggestions(headers, targets, rows, source_key), "targets": targets}
+        result = {"headers": headers, "rows": len(rows), "suggestions": legacy.mapping_suggestions(headers, targets, rows, source_key), "targets": targets}
+        task.update({"sheet": body.sheet, "header_row": body.headerRow, "headers": headers, "rows": rows, "source_key": source_key})
+        for key in ("mapping", "estate_auto", "estate_reviews", "estate_review_groups", "building_reviews", "last_export"):
+            task.pop(key, None)
+        task["sheet_result"] = result
+        return result
     except Exception as exc:
         fail(exc)
 
@@ -388,9 +408,32 @@ def select_sheet(body: SheetRequest, user: User = Depends(ready_user)) -> dict[s
 def mapping(body: MappingRequest, user: User = Depends(ready_user)) -> dict[str, Any]:
     try:
         task = owned_task(body.taskId, user)
+        if task.get("mapping") == body.mapping and "estate_review_groups" in task:
+            return {"reviews": task["estate_review_groups"], "errors": task.get("mapping_errors", []), "autoCount": len(task.get("estate_auto", {}))}
+        for key in ("estate_auto", "estate_reviews", "estate_review_groups", "building_reviews", "last_export"):
+            task.pop(key, None)
         task["mapping"] = body.mapping
         reviews, errors = legacy.estate_review(task)
+        task["mapping_errors"] = errors
         return {"reviews": reviews, "errors": errors, "autoCount": len(task.get("estate_auto", {}))}
+    except Exception as exc:
+        fail(exc)
+
+
+@app.get("/api/tasks/{task_id}/estate-dictionary", operation_id="searchEstateDictionary")
+def search_estate_dictionary(task_id: str, groupKey: str, q: str = Query(min_length=1, max_length=100), page: int = Query(default=1, ge=1), pageSize: int = Query(default=20, ge=1, le=50), user: User = Depends(ready_user)) -> dict[str, Any]:
+    try:
+        return legacy.search_estate_dictionary(owned_task(task_id,user),groupKey,q,page,pageSize)
+    except Exception as exc:
+        fail(exc)
+
+
+@app.post("/api/tasks/{task_id}/estate-candidates", operation_id="addEstateDictionaryCandidate")
+def add_estate_dictionary_candidate(task_id: str, body: EstateCandidateRequest, user: User = Depends(ready_user)) -> dict[str, Any]:
+    try:
+        task=owned_task(task_id,user)
+        with legacy.LOCK:
+            return {"group":legacy.add_estate_dictionary_candidate(task,body.groupKey,body.candidateId)}
     except Exception as exc:
         fail(exc)
 
@@ -420,12 +463,31 @@ def building_review(body: ReviewRequest, user: User = Depends(ready_user)) -> di
 def building_confirm(body: ReviewRequest, user: User = Depends(ready_user)) -> dict[str, bool]:
     try:
         task = owned_task(body.taskId, user)
-        for item in task.get("building_reviews", []):
-            item["selected"] = body.selected.get(item["key"], "")
+        legacy.confirm_buildings(task, body.selected, body.buildingSelectionKinds)
         task["entrust_date"] = body.entrustDate or task["entrust_date"]
         if body.persistRules:
             legacy.save_rules(task)
         return {"ok": True}
+    except Exception as exc:
+        fail(exc)
+
+
+@app.get("/api/tasks/{task_id}/building-review", operation_id="getBuildingReview")
+def get_building_review(task_id: str, user: User = Depends(ready_user)) -> dict[str, Any]:
+    try:
+        task = owned_task(task_id, user)
+        if "building_reviews" not in task:
+            raise ValueError("请先完成楼盘审核")
+        workflow = {
+            "sheets": task.get("sheets", []), "sheet": task.get("sheet", ""), "headerRow": task.get("header_row", 1),
+            "sheetResult": task.get("sheet_result"), "mapping": task.get("mapping", {}),
+            "estateReviews": task.get("estate_review_groups", []),
+            "estateSelected": {item["key"]: item.get("selected", "") for item in task.get("estate_reviews", [])},
+            "estateSelectionMethods": {item["key"]: item.get("selectionMethod") or "manual" for item in task.get("estate_reviews", [])},
+            "originalName": task.get("original_name", ""),
+            "sourceAvailable": bool(task.get("path") and Path(task["path"]).is_file()),
+        }
+        return {"reviews": task["building_reviews"], "kind": task["kind"], "entrustDate": task["entrust_date"], "workflow": workflow}
     except Exception as exc:
         fail(exc)
 
@@ -446,5 +508,20 @@ def download(token: str, _admin: User = Depends(admin_user)) -> FileResponse | R
     return FileResponse(path, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", filename=path.name)
 
 
+from .phone_api import router as phone_router
+app.include_router(phone_router(ready_user, admin_user))
+
+
+class ApplicationStaticFiles(StaticFiles):
+    async def get_response(self, path: str, scope):
+        try:
+            return await super().get_response(path, scope)
+        except StarletteHTTPException as exc:
+            # Vue history routes must survive reload. Missing API/assets remain real 404s.
+            if exc.status_code == 404 and path.split("/", 1)[0] in {"phone-detection", "reports", "users", "login", "change-password"} and "." not in path:
+                return await super().get_response("index.html", scope)
+            raise
+
+
 if legacy.STATIC.exists():
-    app.mount("/", StaticFiles(directory=legacy.STATIC, html=True), name="static")
+    app.mount("/", ApplicationStaticFiles(directory=legacy.STATIC, html=True), name="static")

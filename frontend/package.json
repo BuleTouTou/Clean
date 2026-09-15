@@ -1,10 +1,10 @@
 {
   "name": "housing-cleaner-frontend",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.2.5",
   "type": "module",
   "scripts": {
-    "test": "bun test src/upload.test.ts",
+    "test": "bun test src/upload.test.ts src/phone.test.ts",
     "build": "vite build",
     "dev": "vite --host 127.0.0.1",
     "check": "tsc --noEmit",

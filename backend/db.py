@@ -320,3 +320,6 @@ def save_setting(key: str, value: dict[str, Any]) -> None:
         else:
             row.value = value
             row.updated_at = datetime.now(UTC_TIMEZONE)
+
+# Domain tables share the application's metadata and database connection.
+from . import phone_models  # noqa: E402,F401

@@ -16,9 +16,10 @@ import { authState, logout } from "../auth";
 const route = useRoute();
 const router = useRouter();
 const publicPage = computed(() => ["/login", "/change-password"].includes(route.path));
-const menu = computed(() => route.path.startsWith("/users") ? "users" : route.path.startsWith("/reports") ? "reports" : "task");
+const menu = computed(() => route.path.startsWith("/phone-detection") ? "phone" : route.path.startsWith("/users") ? "users" : route.path.startsWith("/reports") ? "reports" : "task");
 const menuOptions = computed(() => [
-  { label: () => h(RouterLink, { to: "/" }, { default: () => "任务执行" }), key: "task" },
+  { label: () => h(RouterLink, { to: "/phone-detection" }, { default: () => "号码检测" }), key: "phone" },
+  { label: () => h(RouterLink, { to: "/" }, { default: () => "数据清洗" }), key: "task" },
   { label: () => h(RouterLink, { to: "/reports" }, { default: () => "历史报告" }), key: "reports" },
   ...(authState.user?.role === "admin"
     ? [{ label: () => h(RouterLink, { to: "/users" }, { default: () => "用户管理" }), key: "users" }]
@@ -35,7 +36,7 @@ const themeOverrides: GlobalThemeOverrides = {
 };
 
 function navigate(key: string) {
-  router.push(key === "reports" ? "/reports" : key === "users" ? "/users" : "/");
+  router.push(key === "phone" ? "/phone-detection" : key === "reports" ? "/reports" : key === "users" ? "/users" : "/");
 }
 
 async function signOut() {

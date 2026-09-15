@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from "vue";
+import { onBeforeUnmount, onMounted, ref } from "vue";
+import EstateDictionarySearch from "../components/EstateDictionarySearch.vue";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import {
   NAlert,
@@ -8,6 +9,7 @@ import {
   NCollapse,
   NCollapseItem,
   NDatePicker,
+  NInput,
   NRadio,
   NRadioGroup,
   NResult,
@@ -21,6 +23,7 @@ import {
   api,
   type BatchKind,
   type BuildingReviewItem,
+  type BuildingSelectionKind,
   type EstateReviewBuilding,
   type EstateReviewCandidate,
   type EstateReviewGroup,
@@ -32,6 +35,12 @@ import {
 const message = useMessage();
 const queryClient = useQueryClient();
 const kind = ref<BatchKind | null>(null);
+const activeKind = ref<BatchKind | null>(null);
+const selectedSheetKey = ref("");
+const mappingSnapshot = ref<string | null>(null);
+const estateSnapshot = ref<string | null>(null);
+const originalName = ref("");
+const sourceAvailable = ref(false);
 const taskId = ref("");
 const step = ref(1);
 const busy = ref(false);
@@ -49,6 +58,9 @@ const estateSelected = ref<Record<string, string>>({});
 const estateSelectionMethods = ref<Record<string, EstateSelectionMethod>>({});
 const buildingReviews = ref<BuildingReviewItem[]>([]);
 const buildingSelected = ref<Record<string, string>>({});
+const buildingKinds = ref<Record<string, BuildingSelectionKind>>({});
+const buildingConfirmed = ref<Record<string, boolean>>({});
+const REVIEW_TASK_KEY = "clean-building-review-task";
 const entrustDate = ref(Date.now());
 const exportResult = ref<ExportResponse | null>(null);
 const UNMATCHED_ESTATE = "__unmatched_estate__";
@@ -64,10 +76,11 @@ const uploadMutation = useMutation({ mutationFn: ({ id, source, signal }: { id: 
 const selectSheetMutation = useMutation({ mutationFn: ({ id, sheet }: { id: string; sheet: SheetInfo }) => api.selectSheet(id, sheet) });
 const mappingMutation = useMutation({ mutationFn: ({ id, value }: { id: string; value: Record<string, string> }) => api.mapping(id, value) });
 const buildingReviewMutation = useMutation({ mutationFn: ({ id, value, methods }: { id: string; value: Record<string, string>; methods: Record<string, EstateSelectionMethod> }) => api.buildingReview(id, value, methods) });
-const buildingConfirmMutation = useMutation({ mutationFn: ({ id, value, date }: { id: string; value: Record<string, string>; date: string }) => api.buildingConfirm(id, value, date) });
+const buildingConfirmMutation = useMutation({ mutationFn: ({ id, value, date, kinds }: { id: string; value: Record<string, string>; date: string; kinds: Record<string, BuildingSelectionKind> }) => api.buildingConfirm(id, value, date, kinds) });
 const exportMutation = useMutation({ mutationFn: ({ id, cleanOnly }: { id: string; cleanOnly: boolean }) => api.export(id, cleanOnly) });
 
 function resetTask() {
+  sessionStorage.removeItem(REVIEW_TASK_KEY);
   uploadError.value = "";
   taskId.value = "";
   step.value = 1;
@@ -80,7 +93,38 @@ function resetTask() {
   estateSelectionMethods.value = {};
   buildingReviews.value = [];
   buildingSelected.value = {};
+  buildingKinds.value = {};
+  buildingConfirmed.value = {};
   exportResult.value = null;
+  activeKind.value = null;
+  selectedSheetKey.value = "";
+  mappingSnapshot.value = null;
+  estateSnapshot.value = null;
+  originalName.value = "";
+  sourceAvailable.value = false;
+}
+
+function recordSnapshot(value: Record<string, string>): string {
+  return JSON.stringify(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)));
+}
+
+function currentEstateSnapshot(): string {
+  return JSON.stringify([recordSnapshot(estateSelected.value), recordSnapshot(estateSelectionMethods.value)]);
+}
+
+function clearReviews() {
+  estateReviews.value = [];
+  estateSelected.value = {};
+  estateSelectionMethods.value = {};
+  mappingSnapshot.value = null;
+  estateSnapshot.value = null;
+  loadBuildingReviews([]);
+  exportResult.value = null;
+  sessionStorage.removeItem(REVIEW_TASK_KEY);
+}
+
+function goBack() {
+  if (!busy.value && step.value > 1) step.value -= 1;
 }
 
 function errorMessage(error: unknown): string {
@@ -97,9 +141,15 @@ function handleFileChange(event: Event) {
 
 async function createTask() {
   if (!kind.value) return;
+  if (taskId.value && kind.value === activeKind.value) {
+    step.value = 2;
+    return;
+  }
   busy.value = true;
   try {
     const result = await createTaskMutation.mutateAsync(kind.value);
+    resetTask();
+    activeKind.value = kind.value;
     taskId.value = result.taskId;
     step.value = 2;
     message.success("清洗任务已创建");
@@ -114,11 +164,20 @@ async function upload() {
   if (busy.value || !file.value || !taskId.value) return;
   busy.value = true;
   sheets.value = [];
+  selectedSheetKey.value = "";
+  targets.value = [];
+  suggestions.value = [];
+  mapping.value = {};
+  originalName.value = "";
+  sourceAvailable.value = false;
+  clearReviews();
   uploadError.value = "";
   uploadController = new AbortController();
   try {
     const result = await uploadMutation.mutateAsync({ id: taskId.value, source: file.value, signal: uploadController.signal });
     sheets.value = result.sheets;
+    originalName.value = result.received.name;
+    sourceAvailable.value = true;
     message.success("文件识别完成");
   } catch (error: unknown) {
     uploadError.value = errorMessage(error);
@@ -131,24 +190,41 @@ async function upload() {
 }
 
 async function selectSheet(sheet: SheetInfo) {
+  const key = JSON.stringify([sheet.name, sheet.headerRow]);
+  if (selectedSheetKey.value === key) {
+    step.value = 3;
+    return;
+  }
   busy.value = true;
+  uploadStage.value = `正在读取“${sheet.name}”的完整数据并统计记录数`;
   try {
     const result = await selectSheetMutation.mutateAsync({ id: taskId.value, sheet });
+    clearReviews();
+    selectedSheetKey.value = key;
     targets.value = result.targets;
     suggestions.value = result.suggestions;
     mapping.value = Object.fromEntries(result.suggestions.map((item) => [item.source, item.target || "__ignore__"]));
     step.value = 3;
+    message.success(`已读取 ${result.rows} 条记录`);
   } catch (error: unknown) {
     message.error(errorMessage(error));
   } finally {
     busy.value = false;
+    uploadStage.value = "";
   }
 }
 
 async function confirmMapping() {
+  const snapshot = recordSnapshot(mapping.value);
+  if (mappingSnapshot.value === snapshot) {
+    step.value = 4;
+    return;
+  }
   busy.value = true;
   try {
     const result = await mappingMutation.mutateAsync({ id: taskId.value, value: mapping.value });
+    clearReviews();
+    mappingSnapshot.value = snapshot;
     estateReviews.value = result.reviews;
     estateSelected.value = {};
     estateSelectionMethods.value = {};
@@ -165,6 +241,12 @@ function groupBuildingSummary(group: EstateReviewGroup): string {
   const names = group.buildings.map((item) => item.rawBuilding || "栋座为空");
   if (names.length <= 5) return names.join("、");
   return `${names.slice(0, 5).join("、")} +${names.length - 5}`;
+}
+
+function updateEstateGroup(group: EstateReviewGroup) {
+  // 折叠面板的插槽持有组对象，保留引用以即时更新卡片和逐栋选项。
+  const current = estateReviews.value.find((item) => item.key === group.key);
+  if (current) Object.assign(current, group);
 }
 
 function candidateOptions(group: EstateReviewGroup, building: EstateReviewBuilding) {
@@ -197,6 +279,7 @@ function buildingStatus(group: EstateReviewGroup, building: EstateReviewBuilding
   const method = estateSelectionMethods.value[building.key] || "manual";
   if (method === "batch-all") return { label: "批量完成", type: "success" };
   if (method === "batch-compatible") return { label: "兼容批量", type: "info" };
+  if (method === "batch-manual") return { label: "楼盘已批选，栋座待核验", type: "warning" };
   const state = buildingCandidateState(candidate, building.key);
   return state === "incompatible"
     ? { label: "人工覆盖", type: "warning" }
@@ -230,6 +313,19 @@ function applyEstateCandidate(group: EstateReviewGroup, candidate: EstateReviewC
   );
 }
 
+function manualBatchKeys(group: EstateReviewGroup, candidate: EstateReviewCandidate): string[] {
+  return group.buildings.filter((building) => building.candidateIds.includes(candidate.id)).map((building) => building.key);
+}
+
+function applyManualEstateCandidate(group: EstateReviewGroup, candidate: EstateReviewCandidate) {
+  const keys = manualBatchKeys(group, candidate);
+  for (const key of keys) {
+    estateSelected.value[key] = candidate.id;
+    estateSelectionMethods.value[key] = "batch-manual";
+  }
+  message.success(`已为 ${keys.length} 项选择 ${candidate.outputName}，下一步核对栋座规范化建议`);
+}
+
 function markEstateGroupUnmatched(group: EstateReviewGroup) {
   for (const building of group.buildings) {
     estateSelected.value[building.key] = UNMATCHED_ESTATE;
@@ -246,14 +342,21 @@ function unresolvedBuildings(): number {
 }
 
 async function confirmEstate() {
+  const snapshot = currentEstateSnapshot();
+  if (estateSnapshot.value === snapshot) {
+    step.value = 5;
+    return;
+  }
   busy.value = true;
   try {
     const selected = Object.fromEntries(
       Object.entries(estateSelected.value).map(([key, value]) => [key, value === UNMATCHED_ESTATE ? "" : value]),
     );
     const result = await buildingReviewMutation.mutateAsync({ id: taskId.value, value: selected, methods: estateSelectionMethods.value });
-    buildingReviews.value = result.reviews;
-    buildingSelected.value = {};
+    loadBuildingReviews(result.reviews);
+    estateSnapshot.value = snapshot;
+    exportResult.value = null;
+    sessionStorage.setItem(REVIEW_TASK_KEY, taskId.value);
     step.value = 5;
   } catch (error: unknown) {
     message.error(errorMessage(error));
@@ -262,14 +365,89 @@ async function confirmEstate() {
   }
 }
 
+function loadBuildingReviews(reviews: BuildingReviewItem[]) {
+  buildingReviews.value = reviews;
+  buildingSelected.value = Object.fromEntries(reviews.map((item) => [item.key, item.confirmed ? item.selected : item.suggested || ""]));
+  buildingKinds.value = Object.fromEntries(reviews.map((item) => [item.key, item.selectionKind || (item.allowCustom ? "custom" : "dictionary")]));
+  buildingConfirmed.value = Object.fromEntries(reviews.map((item) => [item.key, item.confirmed]));
+}
+
+function changeBuildingKind(review: BuildingReviewItem, mode: string | number) {
+  if (mode !== "custom" && mode !== "dictionary" && mode !== "unmatched") return;
+  buildingKinds.value[review.key] = mode;
+  buildingSelected.value[review.key] = mode === "custom" ? review.suggested : "";
+  buildingConfirmed.value[review.key] = false;
+}
+
+function pendingBuildingCount() {
+  return buildingReviews.value.filter((review) => !buildingConfirmed.value[review.key]).length;
+}
+
+function buildingIsSaved(review: BuildingReviewItem) {
+  return review.confirmed && buildingConfirmed.value[review.key]
+    && review.selectionKind === buildingKinds.value[review.key]
+    && review.selected === buildingSelected.value[review.key]?.trim();
+}
+
+function buildingReviewStatus(review: BuildingReviewItem) {
+  if (!buildingConfirmed.value[review.key]) return review.reason;
+  if (!buildingIsSaved(review)) return "已核对，待保存";
+  if (review.selectionKind === "custom") return "人工已确认（字典未覆盖）";
+  return review.selectionKind === "unmatched" ? "已保存暂不匹配" : "字典候选已保存";
+}
+
+onMounted(async () => {
+  const savedId = sessionStorage.getItem(REVIEW_TASK_KEY);
+  if (!savedId) return;
+  busy.value = true;
+  try {
+    const result = await api.savedBuildingReview(savedId);
+    taskId.value = savedId;
+    kind.value = result.kind;
+    activeKind.value = result.kind;
+    const workflow = result.workflow;
+    if (workflow) {
+      sheets.value = workflow.sheets;
+      originalName.value = workflow.originalName;
+      sourceAvailable.value = workflow.sourceAvailable;
+      if (workflow.sheetResult) {
+        selectedSheetKey.value = JSON.stringify([workflow.sheet, workflow.headerRow]);
+        targets.value = workflow.sheetResult.targets;
+        suggestions.value = workflow.sheetResult.suggestions;
+      }
+      mapping.value = workflow.mapping;
+      mappingSnapshot.value = recordSnapshot(mapping.value);
+      estateReviews.value = workflow.estateReviews;
+      estateSelected.value = Object.fromEntries(Object.entries(workflow.estateSelected).map(([key, value]) => [key, value || UNMATCHED_ESTATE]));
+      estateSelectionMethods.value = Object.fromEntries(Object.entries(workflow.estateSelectionMethods).filter(([key]) => !!workflow.estateSelected[key]));
+      estateSnapshot.value = currentEstateSnapshot();
+    }
+    entrustDate.value = new Date(`${result.entrustDate}T12:00:00`).getTime();
+    loadBuildingReviews(result.reviews);
+    step.value = 5;
+  } catch (error: unknown) {
+    sessionStorage.removeItem(REVIEW_TASK_KEY);
+    message.warning(errorMessage(error));
+  } finally {
+    busy.value = false;
+  }
+});
+
 async function confirmBuilding() {
+  if (pendingBuildingCount()) {
+    message.warning("请逐项确认栋座，或选择暂不匹配后确认");
+    return;
+  }
   busy.value = true;
   try {
     await buildingConfirmMutation.mutateAsync({
       id: taskId.value,
       value: buildingSelected.value,
       date: new Date(entrustDate.value).toISOString().slice(0, 10),
+      kinds: buildingKinds.value,
     });
+    loadBuildingReviews((await api.savedBuildingReview(taskId.value)).reviews);
+    exportResult.value = null;
     step.value = 6;
   } catch (error: unknown) {
     message.error(errorMessage(error));
@@ -282,6 +460,7 @@ async function exportFile(cleanOnly: boolean) {
   busy.value = true;
   try {
     exportResult.value = await exportMutation.mutateAsync({ id: taskId.value, cleanOnly });
+    sourceAvailable.value = false;
     message.success("文件已生成");
     await queryClient.invalidateQueries({ queryKey: ["reports"] });
   } catch (error: unknown) {
@@ -295,7 +474,7 @@ async function exportFile(cleanOnly: boolean) {
 <template>
   <div class="mb-8 flex items-center justify-between">
     <div>
-      <div class="text-sm font-semibold uppercase tracking-widest text-tsinghua">任务执行</div>
+      <div class="text-sm font-semibold uppercase tracking-widest text-tsinghua">数据清洗</div>
       <h1 class="mt-2 text-3xl font-bold text-slate-800">房源数据清洗</h1>
       <p class="mt-2 text-slate-500">从原始文件到标准导入文件，逐步确认每一个关键结果。</p>
     </div>
@@ -303,23 +482,26 @@ async function exportFile(cleanOnly: boolean) {
   </div>
 
   <n-spin :show="busy" :description="uploadStage || undefined">
+    <div class="mb-4"><n-button :disabled="busy || step === 1" @click="goBack">返回上一步</n-button></div>
     <n-card v-if="step === 1" title="创建清洗批次" class="shadow-sm">
       <p class="mb-5 text-slate-500">请选择本次数据对应的业务类型。</p>
       <n-space>
         <n-button :type="kind === 'sale' ? 'primary' : 'default'" size="large" @click="kind = 'sale'">出售房源</n-button>
         <n-button :type="kind === 'rent' ? 'primary' : 'default'" size="large" @click="kind = 'rent'">出租房源</n-button>
       </n-space>
-      <div class="mt-6 flex justify-end"><n-button type="primary" :disabled="!kind" @click="createTask">创建任务并上传文件</n-button></div>
+      <div class="mt-6 flex justify-end"><n-button type="primary" :disabled="!kind" @click="createTask">{{ taskId && kind === activeKind ? '继续当前任务' : '创建任务并上传文件' }}</n-button></div>
     </n-card>
 
     <n-card v-else-if="step === 2" title="上传原始文件" class="shadow-sm">
       <input type="file" accept=".csv,.xls,.xlsx" :disabled="busy" class="mb-5 block w-full rounded border border-dashed border-slate-300 bg-white p-8" @change="handleFileChange" />
       <n-alert v-if="uploadError" type="error" class="mb-5">{{ uploadError }}</n-alert>
+      <p v-if="originalName" class="mb-4">已上传：{{ originalName }}</p>
+      <n-alert v-if="originalName && !sourceAvailable" class="mb-4">源文件已在导出后清理。当前工作表可继续使用；如需改选其他工作表，请重新上传文件。</n-alert>
       <n-alert v-if="sheets.length" type="success" title="文件识别完成" class="mb-4">请选择要清洗的工作表。</n-alert>
       <div v-for="sheet in sheets" :key="sheet.name" class="mb-3 flex items-center justify-between rounded-lg border bg-white p-4">
         <div>
           <div class="font-medium">{{ sheet.name }}</div>
-          <div class="text-sm text-slate-500">{{ sheet.rows }} 条记录 · {{ sheet.cols }} 列 · 表头第 {{ sheet.headerRow }} 行</div>
+          <div class="text-sm text-slate-500">{{ sheet.rows == null ? '记录数将在选择后统计' : `${sheet.rows} 条记录` }} · {{ sheet.previewLimited ? '预览 ' : '' }}{{ sheet.cols }} 列 · 表头第 {{ sheet.headerRow }} 行</div>
         </div>
         <n-button type="primary" secondary @click="selectSheet(sheet)">选择工作表</n-button>
       </div>
@@ -346,7 +528,7 @@ async function exportFile(cleanOnly: boolean) {
 
     <n-card v-else-if="step === 4" title="楼盘审核" class="shadow-sm">
       <n-alert class="mb-4" :type="estateReviews.length ? 'info' : 'success'">
-        {{ estateReviews.length ? "同一原始小区已合并展示。系统只会对字典可验证的栋座执行批量匹配，冲突项仍需逐项确认。" : "小区与期名已全部自动确认，无需人工复核。" }}
+        {{ estateReviews.length ? "同一原始小区已合并展示。确认楼盘与期名后，可批量选择此楼盘（含未覆盖栋座）；下一步会展示栋座规范化建议，供核对和手动修改。" : "小区与期名已全部自动确认，无需人工复核。" }}
       </n-alert>
       <n-collapse v-if="estateReviews.length" :default-expanded-names="estateReviews.map((group) => group.key)">
         <n-collapse-item v-for="group in estateReviews" :key="group.key" :name="group.key">
@@ -369,6 +551,8 @@ async function exportFile(cleanOnly: boolean) {
             <n-button size="small" type="warning" secondary @click="markEstateGroupUnmatched(group)">全部暂不匹配</n-button>
           </div>
 
+          <EstateDictionarySearch :key="`${taskId}:${group.key}`" :task-id="taskId" :group="group" @candidate-added="updateEstateGroup" />
+
           <div class="mb-4 grid gap-3 xl:grid-cols-2">
             <div v-for="candidate in group.candidates" :key="candidate.id" class="rounded-lg border border-slate-200 bg-slate-50 p-4">
               <div class="flex flex-wrap items-start justify-between gap-3">
@@ -377,6 +561,7 @@ async function exportFile(cleanOnly: boolean) {
                   <div class="mt-1 text-xs text-slate-500">{{ candidate.district }} · {{ candidate.businessArea }}</div>
                 </div>
                 <n-button
+                  v-if="candidate.canApplyAll || candidate.canApplyCompatible"
                   size="small"
                   :type="candidate.canApplyAll ? 'primary' : 'default'"
                   :disabled="!candidate.canApplyAll && !candidate.canApplyCompatible"
@@ -384,6 +569,7 @@ async function exportFile(cleanOnly: boolean) {
                 >
                   {{ candidate.canApplyAll ? "一键匹配全部" : candidate.canApplyCompatible ? "匹配兼容栋座" : "无可批量栋座" }}
                 </n-button>
+                <n-button size="small" type="primary" secondary :disabled="!manualBatchKeys(group, candidate).length" @click="applyManualEstateCandidate(group, candidate)">批量选择此楼盘（含未覆盖）</n-button>
               </div>
               <div class="mt-3 flex flex-wrap gap-2 text-xs">
                 <n-tag size="small" type="info" :bordered="false">覆盖 {{ candidate.coverageCount }}/{{ group.buildingCount }}</n-tag>
@@ -436,22 +622,37 @@ async function exportFile(cleanOnly: boolean) {
     </n-card>
 
     <n-card v-else-if="step === 5" title="栋座审核" class="shadow-sm">
-      <n-alert class="mb-4">只有无法唯一确认的栋座需要选择。</n-alert>
+      <n-alert class="mb-4">未覆盖栋座优先参考同楼盘同一期名已有栋座的写法，请核对或手动修改后确认。人工填写不代表字典已覆盖该栋座。</n-alert>
+      <p v-if="!buildingReviews.length" class="mb-4 text-slate-500">栋座已全部自动确认，无需人工复核。</p>
       <div v-for="(review, index) in buildingReviews" :key="review.key || index" class="mb-4 rounded-lg border p-4">
-        <div class="mb-3 font-medium">{{ review.estate }} · {{ review.raw }}</div>
-        <n-radio-group v-model:value="buildingSelected[review.key]">
-          <n-space vertical>
-            <n-radio v-for="candidate in review.candidates" :key="candidate" :value="candidate">{{ candidate }}</n-radio>
-            <n-radio value="">暂不匹配</n-radio>
+        <div class="mb-3 font-medium">{{ review.estate }} · 影响 {{ review.rows.length }} 行</div>
+        <p class="mb-3 text-sm">原始栋座：{{ review.raw || "（为空）" }}</p>
+        <n-tag class="mb-3" :type="buildingConfirmed[review.key] ? 'success' : 'warning'" :bordered="false">
+          {{ buildingReviewStatus(review) }}
+        </n-tag>
+        <n-radio-group :value="buildingKinds[review.key]" @update:value="changeBuildingKind(review, $event)">
+          <n-space>
+            <n-radio v-if="review.allowCustom" value="custom">规范化 / 人工填写</n-radio>
+            <n-radio v-if="review.candidates.length" value="dictionary">选择字典候选</n-radio>
+            <n-radio value="unmatched">暂不匹配</n-radio>
           </n-space>
         </n-radio-group>
+        <div v-if="buildingKinds[review.key] === 'custom'" class="mt-3 max-w-xl">
+          <p class="mb-2 text-sm text-slate-500">规范化建议：{{ review.suggested || '无法明确识别，请手动填写或暂不匹配' }}</p>
+          <p v-if="review.suggestionBasis" class="mb-2 text-sm text-slate-500">建议依据：{{ review.suggestionBasis }}</p>
+          <n-input v-model:value="buildingSelected[review.key]" :maxlength="100" :aria-label="`${review.estate} ${review.raw || '空栋座'} 最终栋座`" placeholder="填写最终栋座，可按实际情况修改" @update:value="buildingConfirmed[review.key] = false" />
+        </div>
+        <n-select v-else-if="buildingKinds[review.key] === 'dictionary'" v-model:value="buildingSelected[review.key]" class="mt-3 max-w-xl" :options="review.candidates.map((value) => ({ label: value, value }))" placeholder="请选择栋座候选" @update:value="buildingConfirmed[review.key] = false" />
+        <p class="mt-3 text-sm">最终栋座：{{ buildingKinds[review.key] === 'unmatched' ? '保留原值，并记录阻断异常' : buildingSelected[review.key] || '待填写' }}</p>
+        <n-button class="mt-3" size="small" :disabled="buildingConfirmed[review.key] || (buildingKinds[review.key] !== 'unmatched' && !buildingSelected[review.key]?.trim())" @click="buildingConfirmed[review.key] = true">{{ buildingIsSaved(review) ? '已保存' : buildingConfirmed[review.key] ? '已核对，保存后生效' : '确认此栋座' }}</n-button>
       </div>
       <div class="mb-5 max-w-xs">
         <div class="mb-2 text-sm text-slate-500">统一委托日期</div>
         <n-date-picker v-model:value="entrustDate" type="date" />
       </div>
-      <div class="mt-6 flex justify-end">
-        <n-button type="primary" @click="confirmBuilding">保存确认并进入导出</n-button>
+      <div class="mt-6 flex items-center justify-end gap-3">
+        <span class="text-sm text-slate-500">{{ pendingBuildingCount() }} 项待确认</span>
+        <n-button type="primary" :disabled="!!pendingBuildingCount()" @click="confirmBuilding">保存确认并进入导出</n-button>
       </div>
     </n-card>
 
@@ -467,6 +668,7 @@ async function exportFile(cleanOnly: boolean) {
         </n-space>
         <n-space v-else>
           <n-button type="primary" tag="a" :href="exportResult.downloadUrl || exportResult.ossUrl || '/download/' + exportResult.downloadId" target="_blank">下载文件</n-button>
+          <n-button v-if="exportResult.downloadUrl?.match(/reports\/(\d+)\/download/)" secondary tag="a" :href="'/phone-detection?reportId=' + exportResult.downloadUrl.match(/reports\/(\d+)\/download/)?.[1]">检测业主号码</n-button>
           <n-button secondary @click="resetTask">开始新任务</n-button>
         </n-space>
       </div>

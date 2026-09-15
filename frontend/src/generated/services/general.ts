@@ -5,7 +5,7 @@
 /* oxlint-disable */
 /* oxcformat-ignore */
 /**
- * 房源数据清洗工具 - version 0.1.0
+ * 房源数据清洗工具 - version 0.1.1
  *
  * 本地运行的北京房源数据清洗服务
  *
@@ -573,19 +573,71 @@ interface uploadSourceFileExtraConfig {}
  *
  * **Response**
  * ```ts
- * type Response = Record<string, any>
+ * type Response = null
  * ```
  *
  */
-export function uploadSourceFile<Config extends Alova2MethodConfig<Record<string, any>> & uploadSourceFileExtraConfig>(
+export function uploadSourceFile<Config extends Alova2MethodConfig<null> & uploadSourceFileExtraConfig>(
   config?: Config
-): Alova2Method<ExtractResponded<Config, 'uploadSourceFile', Record<string, any>>> {
+): Alova2Method<ExtractResponded<Config, 'uploadSourceFile', null>> {
   const { url, data, mergedConfig } = buildPayload('/api/upload', generalDefaultConfig, uploadSourceFile.name, config);
-  return alovaInstance.Request<ExtractResponded<Config, 'uploadSourceFile', Record<string, any>>>({
+  return alovaInstance.Request<ExtractResponded<Config, 'uploadSourceFile', null>>({
     ...mergedConfig,
     url,
     data,
     method: 'POST'
+  });
+}
+
+interface getUploadStatusExtraConfig {
+  pathParams: {
+    /**
+     * Task Id
+     * ---
+     */
+
+    task_id: string;
+  };
+}
+/**
+ * ---
+ *
+ * [GET] Upload Status
+ *
+ * **path:** /api/tasks/{task_id}/upload
+ *
+ * ---
+ *
+ * **Path Parameters**
+ * ```ts
+ * type PathParameters = {
+ *   // [title] Task Id
+ *   task_id: string
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Response**
+ * ```ts
+ * type Response = Record<string, any>
+ * ```
+ *
+ */
+export function getUploadStatus<Config extends Alova2MethodConfig<Record<string, any>> & getUploadStatusExtraConfig>(
+  config: Config
+): Alova2Method<ExtractResponded<Config, 'getUploadStatus', Record<string, any>>> {
+  const { url, data, mergedConfig } = buildPayload(
+    '/api/tasks/{task_id}/upload',
+    generalDefaultConfig,
+    getUploadStatus.name,
+    config
+  );
+  return alovaInstance.Request<ExtractResponded<Config, 'getUploadStatus', Record<string, any>>>({
+    ...mergedConfig,
+    url,
+    data,
+    method: 'GET'
   });
 }
 
@@ -696,6 +748,8 @@ interface reviewEstateExtraConfig {
  *   selected?: Record<string, string>
  *   // [title] Selectionmethods
  *   selectionMethods?: Record<string, "manual" | "batch-all" | "batch-compatible">
+ *   // [title] Buildingselectionkinds
+ *   buildingSelectionKinds?: Record<string, "dictionary" | "custom" | "unmatched">
  *   // [title] Entrustdate
  *   entrustDate?: string | null
  *   // [title] Persistrules
@@ -744,6 +798,8 @@ interface reviewBuildingExtraConfig {
  *   selected?: Record<string, string>
  *   // [title] Selectionmethods
  *   selectionMethods?: Record<string, "manual" | "batch-all" | "batch-compatible">
+ *   // [title] Buildingselectionkinds
+ *   buildingSelectionKinds?: Record<string, "dictionary" | "custom" | "unmatched">
  *   // [title] Entrustdate
  *   entrustDate?: string | null
  *   // [title] Persistrules
@@ -797,6 +853,8 @@ interface confirmBuildingExtraConfig {
  *   selected?: Record<string, string>
  *   // [title] Selectionmethods
  *   selectionMethods?: Record<string, "manual" | "batch-all" | "batch-compatible">
+ *   // [title] Buildingselectionkinds
+ *   buildingSelectionKinds?: Record<string, "dictionary" | "custom" | "unmatched">
  *   // [title] Entrustdate
  *   entrustDate?: string | null
  *   // [title] Persistrules
@@ -829,8 +887,60 @@ export function confirmBuilding<
   });
 }
 
+interface getBuildingReviewExtraConfig {
+  pathParams: {
+    /**
+     * Task Id
+     * ---
+     */
+
+    task_id: string;
+  };
+}
+/**
+ * ---
+ *
+ * [GET] Get Building Review
+ *
+ * **path:** /api/tasks/{task_id}/building-review
+ *
+ * ---
+ *
+ * **Path Parameters**
+ * ```ts
+ * type PathParameters = {
+ *   // [title] Task Id
+ *   task_id: string
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Response**
+ * ```ts
+ * type Response = Record<string, any>
+ * ```
+ *
+ */
+export function getBuildingReview<
+  Config extends Alova2MethodConfig<Record<string, any>> & getBuildingReviewExtraConfig
+>(config: Config): Alova2Method<ExtractResponded<Config, 'getBuildingReview', Record<string, any>>> {
+  const { url, data, mergedConfig } = buildPayload(
+    '/api/tasks/{task_id}/building-review',
+    generalDefaultConfig,
+    getBuildingReview.name,
+    config
+  );
+  return alovaInstance.Request<ExtractResponded<Config, 'getBuildingReview', Record<string, any>>>({
+    ...mergedConfig,
+    url,
+    data,
+    method: 'GET'
+  });
+}
+
 interface exportTaskExtraConfig {
-  data: ComponentTypes.ExportRequest;
+  data: ComponentTypes.Backend__app__ExportRequest;
 }
 /**
  * ---

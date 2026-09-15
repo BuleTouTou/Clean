@@ -1,9 +1,12 @@
 [project]
 name = "housing-data-cleaner"
-version = "0.1.1"
+version = "0.2.5"
 description = "本地运行的北京房源数据清洗工具"
 requires-python = ">=3.10,<3.14"
 dependencies = [
+    "alibabacloud-dytnsapi20200217==3.4.0",
+    "alibabacloud-tea-openapi==0.4.6",
+    "darabonba-core==1.0.9",
     "alembic>=1.14",
     "bcrypt>=4.2",
     "fastapi>=0.115",

@@ -57,9 +57,9 @@ def test_preview_is_bounded_and_preserves_metadata(tmp_path, monkeypatch):
     path, sheets = core.inspect_upload(source)
     assert path == source
     assert sheets[0]["headerRow"] == 2
-    assert sheets[0]["rows"] == 1
-    assert sheets[0]["cols"] == 6
-    assert sheets[0]["merged"] == ["A1:D1"]
+    assert sheets[0]["rows"] is None
+    assert sheets[0]["previewLimited"] is True
+    assert sheets[0]["cols"] == 5
     assert sheets[0]["preview"][1][:2] == ["楼盘", "栋号"]
     assert sheets[0]["preview"][2][2:5] == ["123", "True", "2026-09-14 00:00:00"]
     assert sheets[1]["hidden"] is True

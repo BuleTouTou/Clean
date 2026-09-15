@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import posixpath
 from pathlib import Path
+from collections.abc import Callable
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
@@ -13,7 +14,7 @@ NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 REL = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 
 
-def inspect_xlsx(path: Path, detect_header) -> list[dict]:
+def inspect_xlsx(path: Path, detect_header, progress: Callable[[str], None] | None = None) -> list[dict]:
     sheets = []
     with ZipFile(path) as archive:
         workbook = ET.fromstring(archive.read("xl/workbook.xml"))
@@ -38,21 +39,33 @@ def inspect_xlsx(path: Path, detect_header) -> list[dict]:
             for item in relationships
         }
         shared_ids: set[int] = set()
-        for sheet in workbook.findall(f"{NS}sheets/{NS}sheet"):
+        workbook_sheets = workbook.findall(f"{NS}sheets/{NS}sheet")
+        for sheet_index, sheet in enumerate(workbook_sheets, 1):
+            if progress:
+                progress(f"正在读取工作表预览 {sheet_index}/{len(workbook_sheets)}：{sheet.attrib['name']}")
             sample: list[list] = []
             merged = []
             last_value_row = 0
             max_column = 0
+            preview_limited = False
+            previous_row = 0
             with archive.open(targets[sheet.attrib[f"{REL}id"]]) as source:
                 # Remove processed nodes from parents, not merely clear them:
                 # otherwise a large worksheet retains millions of empty nodes.
                 stack = []
                 for event, element in ET.iterparse(source, events=("start", "end")):
                     if event == "start":
+                        # Stop before decoding cells from a row beyond the preview,
+                        # including a distant row containing formatting only.
+                        if element.tag == f"{NS}row":
+                            previous_row = int(element.attrib.get("r", previous_row + 1))
+                            if previous_row > 30:
+                                preview_limited = True
+                                break
                         stack.append(element)
                         continue
                     if element.tag == f"{NS}row":
-                        row_number = int(element.attrib.get("r", last_value_row + 1))
+                        row_number = previous_row
                         values: list = []
                         has_value = False
                         for cell in element.findall(f"{NS}c"):
@@ -92,6 +105,9 @@ def inspect_xlsx(path: Path, detect_header) -> list[dict]:
                         if len(stack) > 1:
                             stack[-2].remove(element)
                         element.clear()
+                        if row_number >= 30:
+                            preview_limited = True
+                            break
                     elif element.tag == f"{NS}mergeCell":
                         if len(merged) < 50:
                             merged.append(element.attrib["ref"])
@@ -106,10 +122,13 @@ def inspect_xlsx(path: Path, detect_header) -> list[dict]:
                 "lastValueRow": last_value_row,
                 "cols": max_column,
                 "merged": merged,
+                "previewLimited": preview_limited,
             })
 
         shared_values: dict[int, str] = {}
         if shared_ids and "xl/sharedStrings.xml" in archive.namelist():
+            if progress:
+                progress("正在读取预览所需文本")
             with archive.open("xl/sharedStrings.xml") as source:
                 root = None
                 index = 0
@@ -122,6 +141,8 @@ def inspect_xlsx(path: Path, detect_header) -> list[dict]:
                         root.remove(element)
                         element.clear()
                         index += 1
+                        if len(shared_values) == len(shared_ids):
+                            break
 
         for sheet in sheets:
             sample = sheet.pop("sample")
@@ -131,6 +152,7 @@ def inspect_xlsx(path: Path, detect_header) -> list[dict]:
                         row[index] = shared_values.get(value[1], "")
             header_index = detect_header(sample)
             sheet["headerRow"] = header_index + 1
-            sheet["rows"] = max(0, sheet.pop("lastValueRow") - header_index - 1)
+            last_value_row = sheet.pop("lastValueRow")
+            sheet["rows"] = None if sheet["previewLimited"] else max(0, last_value_row - header_index - 1)
             sheet["preview"] = [["" if value is None else str(value) for value in row[:20]] for row in sample[:5]]
     return sheets

@@ -1,0 +1,244 @@
+"""Authenticated HTTP boundary for phone detection; credentials never leave the backend."""
+import io
+from pathlib import Path
+from typing import Literal
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+from . import phone_service as service
+from . import phone_tables as tables
+from .db import User, get_report
+from .storage import get_storage
+
+
+class SheetPreview(BaseModel):
+    name: str
+    rows: int
+    columns: int
+    hidden: bool
+    preview: list[list[str]]
+
+
+class Preview(BaseModel):
+    sheets: list[SheetPreview] = Field(default_factory=list)
+    rows: int = 0
+    unique: int = 0
+    occurrences: int = 0
+    duplicates: int = 0
+    local: dict[str, int] = Field(default_factory=dict)
+    finalCounts: dict[str, int] = Field(default_factory=dict)
+
+
+class Event(BaseModel):
+    time: float
+    action: str
+    actor: int
+
+
+class ArtifactView(BaseModel):
+    id: str
+    name: str
+    downloadUrl: str
+
+
+class TaskView(BaseModel):
+    id: str
+    name: str
+    state: str
+    reason: str
+    sourceReportId: int | None
+    createdAt: float
+    expiresAt: float
+    expired: bool
+    sheet: str
+    headerRow: int
+    startRow: int
+    endRow: int
+    columns: list[int]
+    headers: list[str]
+    preview: Preview
+    counts: dict[str, int]
+    unitCents: int
+    budgetCents: int
+    usedCents: int
+    events: list[Event]
+    ownerId: int
+    billing: dict[str, int]
+    artifacts: list[ArtifactView]
+    startedAt: float | None
+    completedAt: float | None
+    completedRows: int
+
+
+class History(BaseModel):
+    items: list[TaskView]
+    total: int
+
+
+class NumberView(BaseModel):
+    column: int
+    ordinal: int
+    phone: str
+    status: str
+    reason: str
+    detectedAt: float | None
+
+
+class RowView(BaseModel):
+    row: int
+    cells: list[str]
+    numbers: list[NumberView]
+    label: str
+
+
+class Results(BaseModel):
+    items: list[RowView]
+    total: int
+
+
+class Settings(BaseModel):
+    unitCents: int = Field(ge=1, le=10000)
+    limitCents: int = Field(ge=0, le=100000000)
+    taskLimitCents: int = Field(ge=1, le=10000000)
+    qps: int = Field(ge=1, le=300)
+    retentionDays: int = Field(ge=1, le=365)
+
+
+class SettingsView(Settings):
+    configured: bool
+    credentialsReady: bool
+    providerState: str
+    usedCents: int
+
+
+class SelectRequest(BaseModel):
+    sheet: str = Field(min_length=1, max_length=255)
+    headerRow: int = Field(ge=1, le=100)
+    startRow: int = Field(ge=2, le=50100)
+    endRow: int = Field(ge=2, le=50100)
+    columns: list[int] = Field(min_length=1, max_length=512)
+
+
+class ActionRequest(BaseModel):
+    action: Literal['start', 'pause', 'resume', 'cancel', 'retry']
+    budgetCents: int = Field(default=0, ge=0, le=10000000)
+
+
+class SourceRequest(BaseModel):
+    clientKey: str = Field(min_length=1, max_length=80)
+    reportId: int = Field(ge=1)
+
+
+class CloneRequest(BaseModel):
+    clientKey: str = Field(min_length=1, max_length=80)
+
+
+class ExportRequest(BaseModel):
+    status: str = ''
+
+
+
+def safe(operation, *args):
+    try:
+        return operation(*args)
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except Exception:
+        raise HTTPException(503, '号码检测处理暂时失败，请检查文件存储或数据库配置后重试') from None
+
+
+def router(ready_user, admin_user):
+    routes = APIRouter(prefix='/api/phone-detection', tags=['phoneDetection'])
+
+    @routes.get('/settings', response_model=SettingsView, operation_id='phoneSettings')
+    def settings(_user: User = Depends(ready_user)):
+        return safe(service.settings)
+
+    @routes.put('/settings', response_model=SettingsView, operation_id='phoneSaveSettings')
+    def save_settings(body: Settings, user: User = Depends(admin_user)):
+        safe(service.save_settings, body.model_dump(), user)
+        return safe(service.settings)
+
+    @routes.get('', response_model=History, operation_id='phoneHistory')
+    def history(page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=50), ownerId: int | None = Query(None, ge=1), user: User = Depends(ready_user)):
+        return safe(service.history, user, page, pageSize, ownerId)
+
+    @routes.post('', response_model=TaskView, operation_id='phoneUpload')
+    def upload(file: UploadFile = File(...), clientKey: str = Form(...), user: User = Depends(ready_user)):
+        data = file.file.read(tables.MAX_BYTES + 1)
+        task_id = safe(service.create, data, file.filename or '', clientKey, user)
+        return safe(service.detail, task_id, user)
+
+    @routes.post('/from-report', response_model=TaskView, operation_id='phoneFromReport')
+    def from_report(body: SourceRequest, user: User = Depends(ready_user)):
+        report = get_report(body.reportId, None if user.role == 'admin' else user.id)
+        if not report:
+            raise HTTPException(404, '源报告不存在')
+        def load():
+            from . import core
+            if report.get('output_object_key'):
+                storage = get_storage()
+                if not storage:
+                    raise HTTPException(503, '原报告文件存储未配置')
+                data = bytearray()
+                for chunk in storage.iter_object(report['output_object_key']):
+                    data.extend(chunk)
+                    if len(data) > tables.MAX_BYTES:
+                        raise ValueError('原报告超过 20MB，请下载后拆分上传')
+                return bytes(data)
+            path = (core.ROOT / (report.get('output_file') or '')).resolve()
+            if not path.is_file() or not core.is_managed_path(path):
+                raise HTTPException(410, '原报告文件已不可用，请重新上传')
+            if path.stat().st_size > tables.MAX_BYTES:
+                raise ValueError('原报告超过 20MB，请下载后拆分上传')
+            return path.read_bytes()
+        data = safe(load)
+        task_id = safe(service.create, data, f'清洗报告{body.reportId}.xlsx', body.clientKey, user, body.reportId)
+        return safe(service.detail, task_id, user)
+
+    @routes.get('/{task_id}', response_model=TaskView, operation_id='phoneTask')
+    def task(task_id: str, user: User = Depends(ready_user)):
+        return safe(service.detail, task_id, user)
+
+    @routes.get('/{task_id}/source-preview', response_model=SheetPreview, operation_id='phoneSourcePreview')
+    def source_preview(task_id: str, sheet: str, headerRow: int = Query(1, ge=1, le=100), user: User = Depends(ready_user)):
+        return safe(service.source_preview, task_id, user, sheet, headerRow)
+
+    @routes.post('/{task_id}/precheck', response_model=TaskView, operation_id='phonePrecheck')
+    def precheck(task_id: str, body: SelectRequest, user: User = Depends(ready_user)):
+        safe(service.configure_task, task_id, user, body.sheet, body.headerRow, body.startRow, body.endRow, body.columns)
+        return safe(service.detail, task_id, user)
+
+    @routes.post('/{task_id}/action', response_model=TaskView, operation_id='phoneAction')
+    def action(task_id: str, body: ActionRequest, user: User = Depends(ready_user)):
+        safe(service.action, task_id, user, body.action, body.budgetCents)
+        return safe(service.detail, task_id, user)
+
+    @routes.get('/{task_id}/rows', response_model=Results, operation_id='phoneRows')
+    def rows(task_id: str, page: int = Query(1, ge=1), pageSize: int = Query(50, ge=1, le=100), status: str = '', user: User = Depends(ready_user)):
+        if status and status not in service.STATUS_LABELS:
+            raise HTTPException(400, '未知状态筛选')
+        return safe(service.results, task_id, user, page, pageSize, status)
+
+    @routes.post('/{task_id}/export', response_model=ArtifactView, operation_id='phoneExport')
+    def export(task_id: str, body: ExportRequest, user: User = Depends(ready_user)):
+        if body.status and body.status not in service.STATUS_LABELS:
+            raise HTTPException(400, '未知状态筛选')
+        return safe(service.export, task_id, user, body.status)
+
+    @routes.get('/{task_id}/artifacts/{artifact_id}', response_model=None, operation_id='phoneDownload')
+    def download(task_id: str, artifact_id: str, user: User = Depends(ready_user)):
+        name, data = safe(service.download, task_id, artifact_id, user)
+        return StreamingResponse(io.BytesIO(data), media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                                 headers={'Content-Disposition': f"attachment; filename*=UTF-8''{quote(name)}", 'Cache-Control': 'private, no-store'})
+
+    @routes.post('/{task_id}/clone', response_model=TaskView, operation_id='phoneClone')
+    def clone(task_id: str, body: CloneRequest, user: User = Depends(ready_user)):
+        task_id = safe(service.clone, task_id, user, body.clientKey)
+        return safe(service.detail, task_id, user)
+
+    return routes

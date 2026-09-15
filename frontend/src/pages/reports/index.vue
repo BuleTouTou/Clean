@@ -149,6 +149,7 @@ const reportColumns = [
         { size: 8 },
         {
           default: () => [
+            h(NButton, { size: "small", tertiary: true, tag: "a", href: `/phone-detection?reportId=${row.id}` }, { default: () => "检测业主号码" }),
             h(
               NButton,
               { size: "small", tertiary: true, onClick: () => openRules(row) },

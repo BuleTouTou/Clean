@@ -17,7 +17,10 @@ ERROR_MESSAGE = "文件识别或存储失败，请确认 Excel 可正常打开�
 
 def inspect_and_store(task: dict, source: Path) -> dict:
     task["upload_status"] = {"state": "processing", "stage": "正在识别工作表"}
-    path, sheets = core.inspect_upload(source)
+    def progress(stage: str) -> None:
+        task["upload_status"] = {"state": "processing", "stage": stage}
+
+    path, sheets = core.inspect_upload(source, progress)
     task["upload_status"] = {"state": "processing", "stage": "正在保存原始文件"}
     storage = get_storage()
     artifact = None

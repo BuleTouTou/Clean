@@ -19,12 +19,17 @@ class StorageConfigError(RuntimeError):
 
 
 class ObjectStorage(Protocol):
+    def delete_object(self, object_key: str) -> None: ...
+
     def upload_file(self, path: Path, object_key: str) -> dict[str, str | int | None]: ...
 
     def iter_object(self, object_key: str, chunk_size: int = 1024 * 1024): ...
 
 
 class MinioStorage:
+    def delete_object(self, object_key: str) -> None:
+        self.client.remove_object(self.bucket, object_key)
+
     def __init__(self, endpoint: str, access_key: str, secret_key: str, bucket: str, secure: bool, public_endpoint: str | None = None):
         parsed = urlsplit(endpoint if "://" in endpoint else f"http://{endpoint}")
         if not parsed.netloc:

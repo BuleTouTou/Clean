@@ -128,6 +128,8 @@ docker compose --env-file .env.development down  # 停止服务但保留数据
 
 不要随意执行 `docker compose down -v`，该命令会一并删除 PostgreSQL 和 MinIO 的本地数据卷。
 
+本机已有其他项目占用默认端口时，使用 [独立本地部署](docs/local-deployment.md)：应用仍为 `localhost:8765`，数据库和 MinIO 改用 15432、19000、19001，并使用独立数据卷。
+
 ### 7.2 直接运行开发环境
 
 - macOS、Linux 或 Windows 10/11

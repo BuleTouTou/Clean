@@ -63,8 +63,13 @@ class Fake:
 
 
 def drain(provider, count=10):
+    now = time.time() + 10
     for _ in range(count):
-        svc.tick(provider, now=time.time()+10)
+        # 明确推进模拟时间，不能依赖测试机器恰好慢于账户 QPS 间隔。
+        with get_session_factory()() as session:
+            now = max(now, session.get(PhoneAccount, 1).next_call)
+        svc.tick(provider, now=now)
+        now += 1
 
 
 def test_local_normalization_and_preserve_workbook(user):

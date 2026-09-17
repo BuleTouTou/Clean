@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from "vue";
+import { onBeforeUnmount, ref } from "vue";
 import { NButton, NInput, useMessage } from "naive-ui";
 import { api, type EstateReviewCandidate, type EstateReviewGroup } from "../api";
+import { candidateMembership } from "../estate-review";
 
 const props = defineProps<{ taskId: string; group: EstateReviewGroup }>();
 const emit = defineEmits<{ candidateAdded: [group: EstateReviewGroup] }>();
@@ -16,7 +17,6 @@ const total = ref(0);
 const page = ref(1);
 const pageSize = ref(20);
 const searched = ref(false);
-const existing = computed(() => new Set(props.group.candidates.map((item) => item.id)));
 let active = true;
 onBeforeUnmount(() => { active = false; });
 
@@ -47,7 +47,7 @@ async function add(candidate: EstateReviewCandidate) {
     const result = await api.addEstateCandidate(props.taskId, props.group.key, candidate.id);
     if (!active) return;
     emit("candidateAdded", result.group);
-    message.success(`已添加 ${candidate.outputName}，可在下方按栋座选择`);
+    message.success(`已将 ${candidate.outputName} 加入全部栋座的候选，可在下方人工选择`);
   } catch (error) {
     if (active) message.error(error instanceof Error ? error.message : "添加失败，请重试");
   } finally {
@@ -64,7 +64,7 @@ async function add(candidate: EstateReviewCandidate) {
         <n-input v-model:value="query" :maxlength="100" placeholder="输入楼盘名称、期名或别名" aria-label="楼盘搜索关键词" :disabled="loading" />
         <n-button attr-type="submit" type="primary" :loading="loading" :disabled="!query.trim()">搜索</n-button>
       </form>
-      <p class="mt-2 text-xs text-slate-500">搜索全量字典，按当前栋座覆盖情况排序。添加后可逐栋选择。</p>
+      <p class="mt-2 text-xs text-slate-500">搜索全量字典。添加后全部栋座均可人工选择此楼盘，未收录的栋座在下一步核对。</p>
       <template v-if="searched">
         <p class="my-3 text-sm text-slate-500">“{{ searchedQuery }}”共 {{ total }} 个结果<span v-if="total">，第 {{ page }}/{{ Math.ceil(total / pageSize) }} 页</span></p>
         <p v-if="!total" class="text-sm text-slate-500">未找到相关楼盘，请尝试简称或别名。</p>
@@ -74,7 +74,7 @@ async function add(candidate: EstateReviewCandidate) {
               <div class="font-medium">{{ candidate.outputName }}</div>
               <div class="text-xs text-slate-500">{{ candidate.district }} · {{ candidate.businessArea }} · 覆盖 {{ candidate.coverageCount }}/{{ group.buildingCount }} · 唯一 {{ candidate.uniqueCoverageCount }}</div>
             </div>
-            <n-button size="small" :loading="adding === candidate.id" :disabled="existing.has(candidate.id) || !!adding || loading" @click="add(candidate)">{{ existing.has(candidate.id) ? "已在候选中" : "添加到候选" }}</n-button>
+            <n-button size="small" :loading="adding === candidate.id" :disabled="candidateMembership(group, candidate.id) === 'all' || !!adding || loading" @click="add(candidate)">{{ candidateMembership(group, candidate.id) === 'all' ? "已加入全部栋座" : candidateMembership(group, candidate.id) === 'partial' ? "补入其余栋座" : "添加到候选" }}</n-button>
           </li>
         </ul>
         <div v-if="total > pageSize" class="mt-3 flex justify-end gap-2">

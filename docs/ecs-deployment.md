@@ -1,6 +1,6 @@
 # ECS 部署
 
-当前业务版本为 **v0.2.8**，发布目录为 `/srv/xiaoniu/beijing/clean/releases/v0.2.8-20260916-01`。最新变更和验收见 [号码检测分表修正](../specs/v0.2.8-phone-export-classification.md)。下文 2026-09-15 记录为首次 ECS 发布历史。
+当前业务版本为 **v0.2.9**，发布目录为 `/srv/xiaoniu/beijing/clean/releases/v0.2.9-20260917-01`，清洗规则版本为 1.3.1。最新变更和验收见 [楼盘人工候选补全](../specs/v0.2.9-estate-manual-candidates/README.md)。下文 2026-09-15 记录为首次 ECS 发布历史。
 
 本次迁移复用衡拍 ECS 的共享 PostgreSQL / MinIO 和 `1panel-network`，全新初始化，不导入 CloudBase 用户、任务、报告和文件。域名为 `dataclean.cfang.com`。
 

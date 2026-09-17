@@ -577,6 +577,7 @@ async function exportFile(cleanOnly: boolean) {
                 <n-tag v-if="candidate.conflictCount" size="small" type="warning" :bordered="false">冲突 {{ candidate.conflictCount }}</n-tag>
                 <n-tag v-if="candidate.unknownBuildingKeys.length" size="small" :bordered="false">缺少期名依据 {{ candidate.unknownBuildingKeys.length }}</n-tag>
               </div>
+              <p v-if="candidate.coverageCount < group.buildingCount" class="mt-2 text-xs text-amber-700">部分栋座未获字典确认。核对楼盘与期名后可人工选择，下一步继续核对栋座。</p>
             </div>
           </div>
 

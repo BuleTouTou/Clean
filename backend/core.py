@@ -38,7 +38,8 @@ FILES = {
     "sale": "售房数据导入模版.xlsx",
     "rent": "租房数据导入模版 .xlsx",
 }
-RULE_VERSION = "1.3.0"
+RULE_VERSION = "1.3.1"
+MANUAL_ESTATE_NAME_SIMILARITY = 0.75
 TASKS: dict[str, dict] = {}
 DOWNLOADS: dict[str, Path] = {}
 
@@ -446,19 +447,22 @@ def estate_review(task):
             scored_candidates=[{**candidate,"score":1.0} for candidate in source_candidates]
         # 同名但栋座不覆盖时仍需召回相关楼盘，精确名称不能截断人工审核候选。
         if not source_candidates or (raw_build and all(candidate_for_building(e,raw_build,unit_catalog)["buildingState"]=="incompatible" for e in source_candidates)):
-            related=[]; fuzzy=[]
+            related=[]; fuzzy=[]; similar_names=[]
             raw_name=estate_norm(raw,True)
             for e in estates:
                 names=set(estate_match_names(e))
                 for p in building_courtyard_prefixes(unit_index.get(e["楼盘"],{})):
                     names.update(name+p for name in estate_match_names(e))
-                score=max(SequenceMatcher(None,estate_norm(match_text,True),estate_norm(name,True)).ratio() for name in names)
+                # 人工候选也比较原始小区名，栋座里的分区提示不能挤掉名称相近的小区。
+                score=max(SequenceMatcher(None,text,estate_norm(name,True)).ratio() for text in (raw_name,estate_norm(match_text,True)) for name in names)
                 item={**e,"score":round(score,3)}
+                if raw_name and score>=MANUAL_ESTATE_NAME_SIMILARITY: similar_names.append(item)
                 if raw_name and any(raw_name in estate_norm(name,True) for name in names): related.append(item)
                 elif score>=.35: fuzzy.append(item)
-            # 包含原名的楼盘全部保留；其他模糊结果先按栋座兼容性排序再限量。
+            # 保留原有栋座优先的召回，再补齐名称高度相似项，仅供人工选择。
             fuzzy.sort(key=lambda candidate:(candidate_for_building(candidate,raw_build,unit_catalog)["buildingState"] not in ("unique","compatible"),-candidate["score"],candidate["candidate_id"]))
             scored_candidates.extend(related or fuzzy[:8])
+            scored_candidates.extend(similar_names)
         candidates=[]
         for candidate in unique_estates(scored_candidates):
             scored=next((item.get("score",0) for item in scored_candidates if item["candidate_id"]==candidate["candidate_id"]),0)

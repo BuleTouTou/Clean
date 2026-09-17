@@ -21,14 +21,26 @@ def req(client: TestClient, url: str, obj=None, headers=None, raw=None):
     return response.json()
 
 
+def smoke_dictionary_example():
+    catalog = server.load_unit_catalog()
+    for estate in server.load_estates():
+        buildings = server.phase_building_index(estate, catalog)
+        if buildings:
+            building = next(iter(buildings))
+            unit = next(iter(buildings[building]), "")
+            return estate, building, unit
+    raise AssertionError("楼盘字典和单元字典没有可用于 smoke 的共同楼盘")
+
+
 def main():
+    source_estate, source_building, source_unit = smoke_dictionary_example()
     workbook = openpyxl.Workbook()
     sheet = workbook.active
     sheet.title = "原始数据"
     sheet.append(["北京房源导出表"])
     sheet.merge_cells("A1:H1")
     sheet.append(["楼盘", "行政区", "板块", "栋号", "单元", "室号", "售价", "业主电话", "录入人工号", "维护人工号", "房源等级"])
-    sheet.append(["连心园", "朝阳", "常营", "3号楼", "1单元", "101", 500, "0013800000000", "0260616013", "260616013", "S级"])
+    sheet.append([source_estate["楼盘"], source_estate["行政区"], source_estate["商圈"], source_building, source_unit, "101", 500, "0013800000000", "0260616013", "260616013", "S级"])
     sheet.append(["绝对不存在小区", "海淀", "中关村", "2栋", "2", "202", "", "13900000000", "0260616010", "260616010", ""])
 
     source = server.DATA / "smoke.xlsx"
@@ -52,7 +64,7 @@ def main():
         output_sheet = result["房源"]
         assert [cell.value for cell in output_sheet[1]][:-1] == task["headers"]
         assert output_sheet.cell(1, output_sheet.max_column).value == "未匹配原因"
-        expected_community = server.estate_output_name(next(e for e in server.load_estates() if e["楼盘"] == "连心园"))
+        expected_community = server.estate_output_name(source_estate)
         assert output_sheet.max_row == 3 and output_sheet["F2"].value == expected_community and output_sheet["B2"].is_date
         assert output_sheet["Y2"].value == "S级" and output_sheet["Y3"].value in ("A类", "B类", "C类") and output_sheet["AB2"].number_format == "@"
         assert str(output_sheet["AL2"].value) == "0260616013" and output_sheet["AL2"].number_format == "@"

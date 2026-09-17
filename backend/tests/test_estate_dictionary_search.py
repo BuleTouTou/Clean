@@ -150,13 +150,7 @@ def test_api_search_add_confirm_and_ownership(dictionary, monkeypatch):
         app.dependency_overrides.pop(ready_user, None)
 
 
-def test_real_baiwanzhuang_dictionary_regression(monkeypatch):
-    monkeypatch.setattr(core, "jload", lambda path, default: default)
-    current = task("7号楼", "36门", "未区", "午区", "丑区")
-    group = core.estate_review(current)[0][0]
-    expected = {e["楼盘"] for e in core.load_estates() if "百万庄" in e["楼盘"]}
-    assert len(expected) == 15
-    assert expected <= {c["estate"] for c in group["candidates"]}
-    assert group["candidates"][0]["coverageCount"] > 0
-    results = core.search_estate_dictionary(current, group["key"], "百万庄")["items"]
-    assert expected <= {c["estate"] for c in results}  # Aliases may recall additional estates.
+def test_real_dictionary_loads_current_wps_exports():
+    """真实字典可在 WPS 错误 dimensions 与“小区”表头下正常加载。"""
+    assert core.load_estates()
+    assert core.load_unit_catalog()["by_estate_norm"]

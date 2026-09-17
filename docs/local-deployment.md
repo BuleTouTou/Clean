@@ -1,6 +1,6 @@
 # 独立本地部署
 
-当前本地运行镜像为 `housing-cleaner:v0.2.8`，已写入 Git 忽略的 `.env.local-deployment`。最新验收见 [号码检测分表修正](../specs/v0.2.8-phone-export-classification.md)。
+当前本地运行镜像为 `housing-cleaner:v0.2.10`，已写入 Git 忽略的 `.env.local-deployment`。最新验收见 [楼盘与栋座字典更新](../specs/v0.2.10-dictionary-update.md)。
 
 当本机已有其他项目占用 5432、9000、9001 时，使用 `compose.local.yaml` 覆盖端口，并通过项目名 `clean-local` 隔离容器、网络和数据卷。需要支持 `!override` 的 Docker Compose 2.24.4 或更高版本。
 

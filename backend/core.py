@@ -34,7 +34,7 @@ def utc_now_iso() -> str:
 
 FILES = {
     "estate": "北京楼盘字典.xlsx",
-    "unit": "北京-单元楼盘字典.xlsx",
+    "unit": "北京楼盘-单元.xlsx",
     "sale": "售房数据导入模版.xlsx",
     "rent": "租房数据导入模版 .xlsx",
 }
@@ -241,11 +241,18 @@ def resource_signature(path):
 @lru_cache(maxsize=4)
 def _load_estate_rows(signature):
     path=Path(signature[0]); wb=openpyxl.load_workbook(path,read_only=True,data_only=True); ws=wb[wb.sheetnames[0]]
+    # WPS 导出的字典有时会把实际使用区域错误地写成 A1，需流式扫描到工作表末尾。
+    if ws.calculate_dimension() == "A1:A1": ws.reset_dimensions()
     rows=ws.iter_rows(values_only=True); heads=[str(x or "").strip() for x in next(rows)]; ix={h:i for i,h in enumerate(heads)}
+    estate_ix=ix.get("楼盘",ix.get("小区"))
+    required=("别名","行政区","商圈","期名")
+    if estate_ix is None or any(key not in ix for key in required):
+        raise ValueError(f"楼盘字典 {path.name} 缺少必要列：楼盘或小区、别名、行政区、商圈、期名")
     result=[]
     for r in rows:
-        if not r[ix["楼盘"]]: continue
-        result.append(tuple("" if r[ix[k]] is None else str(r[ix[k]]).strip() for k in ("楼盘","别名","行政区","商圈","期名")))
+        r=tuple(r)+(None,)*max(0,len(heads)-len(r))
+        if not r[estate_ix]: continue
+        result.append(tuple("" if r[index] is None else str(r[index]).strip() for index in (estate_ix,ix["别名"],ix["行政区"],ix["商圈"],ix["期名"])))
     return tuple(result)
 
 def load_estates():
@@ -585,10 +592,17 @@ def matching_buildings(raw_building, buildings):
 
 @lru_cache(maxsize=4)
 def _load_unit_catalog(signature):
-    path=Path(signature[0]); wb=openpyxl.load_workbook(path,read_only=True,data_only=True); ws=wb[wb.sheetnames[0]]; rows=ws.iter_rows(values_only=True)
+    path=Path(signature[0]); wb=openpyxl.load_workbook(path,read_only=True,data_only=True); ws=wb[wb.sheetnames[0]]
+    # 同上：WPS 可能把 dimensions 写成 A1，导致 read_only 模式只返回表头。
+    if ws.calculate_dimension() == "A1:A1": ws.reset_dimensions()
+    rows=ws.iter_rows(values_only=True)
     heads=[str(x or "").strip() for x in next(rows)]; ix={h:i for i,h in enumerate(heads)}
+    required=("楼盘","座栋","单元")
+    if any(key not in ix for key in required):
+        raise ValueError(f"单元楼盘字典 {path.name} 缺少必要列：楼盘、座栋、单元")
     by_estate_norm={}; by_estate_phase={}; phases_by_estate={}; phase_labels={}; estate_labels={}
     for r in rows:
+        r=tuple(r)+(None,)*max(0,len(heads)-len(r))
         estate=str(r[ix["楼盘"]] or "").strip(); phase=str(r[ix.get("期名")] or "").strip() if "期名" in ix else ""; building=str(r[ix["座栋"]] or "").strip(); unit=str(r[ix["单元"]] or "").strip()
         if not estate or not building: continue
         estate_key=estate_norm(estate,True); phase_key=estate_norm(phase,True)

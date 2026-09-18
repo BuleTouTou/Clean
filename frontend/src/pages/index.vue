@@ -10,6 +10,7 @@ import {
   NCollapseItem,
   NDatePicker,
   NInput,
+  NModal,
   NRadio,
   NRadioGroup,
   NResult,
@@ -63,6 +64,7 @@ const buildingConfirmed = ref<Record<string, boolean>>({});
 const REVIEW_TASK_KEY = "clean-building-review-task";
 const entrustDate = ref(Date.now());
 const exportResult = ref<ExportResponse | null>(null);
+const showCompletionModal = ref(false);
 const UNMATCHED_ESTATE = "__unmatched_estate__";
 
 useQuery({
@@ -102,6 +104,14 @@ function resetTask() {
   estateSnapshot.value = null;
   originalName.value = "";
   sourceAvailable.value = false;
+  showCompletionModal.value = false;
+}
+
+function startNewTask() {
+  resetTask();
+  kind.value = null;
+  targets.value = [];
+  entrustDate.value = Date.now();
 }
 
 function recordSnapshot(value: Record<string, string>): string {
@@ -124,7 +134,7 @@ function clearReviews() {
 }
 
 function goBack() {
-  if (!busy.value && step.value > 1) step.value -= 1;
+  if (!busy.value && !exportResult.value && step.value > 1) step.value -= 1;
 }
 
 function errorMessage(error: unknown): string {
@@ -424,7 +434,8 @@ onMounted(async () => {
     }
     entrustDate.value = new Date(`${result.entrustDate}T12:00:00`).getTime();
     loadBuildingReviews(result.reviews);
-    step.value = 5;
+    exportResult.value = result.lastExport ?? null;
+    step.value = result.lastExport ? 6 : 5;
   } catch (error: unknown) {
     sessionStorage.removeItem(REVIEW_TASK_KEY);
     message.warning(errorMessage(error));
@@ -462,6 +473,7 @@ async function exportFile(cleanOnly: boolean) {
     exportResult.value = await exportMutation.mutateAsync({ id: taskId.value, cleanOnly });
     sourceAvailable.value = false;
     message.success("文件已生成");
+    if (!cleanOnly) showCompletionModal.value = true;
     await queryClient.invalidateQueries({ queryKey: ["reports"] });
   } catch (error: unknown) {
     message.error(errorMessage(error));
@@ -482,7 +494,7 @@ async function exportFile(cleanOnly: boolean) {
   </div>
 
   <n-spin :show="busy" :description="uploadStage || undefined">
-    <div class="mb-4"><n-button :disabled="busy || step === 1" @click="goBack">返回上一步</n-button></div>
+    <div class="mb-4"><n-button :disabled="busy || step === 1 || !!exportResult" @click="goBack">返回上一步</n-button></div>
     <n-card v-if="step === 1" title="创建清洗批次" class="shadow-sm">
       <p class="mb-5 text-slate-500">请选择本次数据对应的业务类型。</p>
       <n-space>
@@ -670,9 +682,19 @@ async function exportFile(cleanOnly: boolean) {
         <n-space v-else>
           <n-button type="primary" tag="a" :href="exportResult.downloadUrl || exportResult.ossUrl || '/download/' + exportResult.downloadId" target="_blank">下载文件</n-button>
           <n-button v-if="exportResult.downloadUrl?.match(/reports\/(\d+)\/download/)" secondary tag="a" :href="'/phone-detection?reportId=' + exportResult.downloadUrl.match(/reports\/(\d+)\/download/)?.[1]">检测业主号码</n-button>
-          <n-button secondary @click="resetTask">开始新任务</n-button>
+          <n-button secondary @click="startNewTask">开始新任务</n-button>
         </n-space>
       </div>
     </n-card>
   </n-spin>
+  <n-modal v-model:show="showCompletionModal" preset="card" title="任务完成" class="!w-[min(480px,95vw)]" :mask-closable="false">
+    <p>全部数据已生成，可下载本次文件，也可稍后到“历史报告”中下载。</p>
+    <template #footer>
+      <n-space justify="end">
+        <n-button @click="showCompletionModal = false">关闭</n-button>
+        <n-button v-if="exportResult" tag="a" :href="exportResult.downloadUrl || exportResult.ossUrl || '/download/' + exportResult.downloadId" target="_blank">下载文件</n-button>
+        <n-button type="primary" @click="startNewTask">开启新任务</n-button>
+      </n-space>
+    </template>
+  </n-modal>
 </template>

@@ -69,6 +69,8 @@ def test_restore_and_revisit_preserve_confirmed_results_even_after_source_cleanu
         exported = client.post('/api/export', json={'taskId': tid}).json()
         assert exported['report']['阻断异常数量'] == 0
         assert client.get(exported['downloadUrl']).status_code == 200
+        completed = client.get(f'/api/tasks/{tid}/building-review').json()
+        assert completed['lastExport']['downloadUrl'] == exported['downloadUrl']
         monkeypatch.setattr(core, 'read_table', lambda *args: pytest.fail('same sheet must reuse its loaded data'))
         assert client.post('/api/select-sheet', json={'taskId': tid, 'sheet': 'Sheet', 'headerRow': 1}).json()['rows'] == 4
         assert client.post('/api/mapping', json={'taskId': tid, 'mapping': mapping}).status_code == 200

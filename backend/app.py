@@ -105,7 +105,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="房源数据清洗工具",
-    version="0.2.10",
+    version="0.2.11",
     description="本地运行的北京房源数据清洗服务",
     lifespan=lifespan,
 )
@@ -487,7 +487,13 @@ def get_building_review(task_id: str, user: User = Depends(ready_user)) -> dict[
             "originalName": task.get("original_name", ""),
             "sourceAvailable": bool(task.get("path") and Path(task["path"]).is_file()),
         }
-        return {"reviews": task["building_reviews"], "kind": task["kind"], "entrustDate": task["entrust_date"], "workflow": workflow}
+        return {
+            "reviews": task["building_reviews"],
+            "kind": task["kind"],
+            "entrustDate": task["entrust_date"],
+            "workflow": workflow,
+            "lastExport": task.get("last_export"),
+        }
     except Exception as exc:
         fail(exc)
 

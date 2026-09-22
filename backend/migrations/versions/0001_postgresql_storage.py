@@ -12,6 +12,8 @@ down_revision: str | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
+json_type = sa.JSON().with_variant(postgresql.JSONB(astext_type=sa.Text()), "postgresql")
+
 
 def upgrade() -> None:
     op.create_table(
@@ -32,7 +34,7 @@ def upgrade() -> None:
         sa.Column("output_file", sa.Text(), nullable=True),
         sa.Column("output_url", sa.Text(), nullable=True),
         sa.Column("output_object_key", sa.Text(), nullable=True),
-        sa.Column("report_json", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("report_json", json_type, nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("task_id", name="uq_task_reports_task_id"),
@@ -40,7 +42,7 @@ def upgrade() -> None:
     op.create_table(
         "app_settings",
         sa.Column("key", sa.String(length=100), nullable=False),
-        sa.Column("value", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("value", json_type, nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.PrimaryKeyConstraint("key"),
     )

@@ -5,7 +5,7 @@
 /* oxlint-disable */
 /* oxcformat-ignore */
 /**
- * 房源数据清洗工具 - version 0.2.12
+ * 房源数据清洗工具 - version 0.2.13
  *
  * 本地运行的北京房源数据清洗服务
  *
@@ -37,6 +37,24 @@ export interface ActionRequest {
    */
 
   provider?: 'ALIYUN' | 'MIAODAYUN' | null;
+  /**
+   * Tasklimitcount
+   * ---
+   */
+
+  taskLimitCount?: number | null;
+  /**
+   * Configversion
+   * ---
+   */
+
+  configVersion?: number | null;
+  /**
+   * Idempotencykey
+   * ---
+   */
+
+  idempotencyKey?: string;
 }
 export interface ArtifactView {
   /**
@@ -93,6 +111,64 @@ export interface Body_phoneUpload {
    */
 
   clientKey: string;
+}
+export interface CalibrationCompleteRequest {
+  /**
+   * Configversion
+   * ---
+   */
+
+  configVersion: number;
+  /**
+   * Idempotencykey
+   * ---
+   */
+
+  idempotencyKey: string;
+  /**
+   * Reason
+   * ---
+   */
+
+  reason: string;
+  /**
+   * Availablecount
+   * ---
+   */
+
+  availableCount: number;
+  /**
+   * Checkedat
+   * ---
+   */
+
+  checkedAt: number;
+  /**
+   * Evidence
+   * ---
+   */
+
+  evidence: string;
+}
+export interface CalibrationRequest {
+  /**
+   * Configversion
+   * ---
+   */
+
+  configVersion: number;
+  /**
+   * Idempotencykey
+   * ---
+   */
+
+  idempotencyKey: string;
+  /**
+   * Reason
+   * ---
+   */
+
+  reason: string;
 }
 export interface ChangePasswordRequest {
   /**
@@ -184,6 +260,124 @@ export interface History {
 
   total: number;
 }
+export interface LedgerEntry {
+  /**
+   * Id
+   * ---
+   */
+
+  id: string;
+  /**
+   * Provider
+   * ---
+   */
+
+  provider: string;
+  /**
+   * Taskid
+   * ---
+   */
+
+  taskId: string;
+  /**
+   * Attemptid
+   * ---
+   */
+
+  attemptId: string;
+  /**
+   * Eventtype
+   * ---
+   */
+
+  eventType: string;
+  /**
+   * Deltaavailable
+   * ---
+   */
+
+  deltaAvailable: number;
+  /**
+   * Deltaconfirmed
+   * ---
+   */
+
+  deltaConfirmed: number;
+  /**
+   * Deltareserved
+   * ---
+   */
+
+  deltaReserved: number;
+  /**
+   * Deltauncertain
+   * ---
+   */
+
+  deltaUncertain: number;
+  /**
+   * Availableafter
+   * ---
+   */
+
+  availableAfter: number;
+  /**
+   * Confirmedafter
+   * ---
+   */
+
+  confirmedAfter: number;
+  /**
+   * Reservedafter
+   * ---
+   */
+
+  reservedAfter: number;
+  /**
+   * Uncertainafter
+   * ---
+   */
+
+  uncertainAfter: number;
+  /**
+   * Actorid
+   * ---
+   */
+
+  actorId: number | null;
+  /**
+   * Reason
+   * ---
+   */
+
+  reason: string;
+  /**
+   * Evidence
+   * ---
+   */
+
+  evidence: string;
+  /**
+   * Createdat
+   * ---
+   */
+
+  createdAt: number;
+}
+export interface LedgerPage {
+  /**
+   * Items
+   * ---
+   */
+
+  items: LedgerEntry[];
+  /**
+   * Total
+   * ---
+   */
+
+  total: number;
+}
 export interface LoginRequest {
   /**
    * Username
@@ -197,6 +391,38 @@ export interface LoginRequest {
    */
 
   password: string;
+}
+export interface ManualSettlementRequest {
+  /**
+   * Configversion
+   * ---
+   */
+
+  configVersion: number;
+  /**
+   * Idempotencykey
+   * ---
+   */
+
+  idempotencyKey: string;
+  /**
+   * Reason
+   * ---
+   */
+
+  reason: string;
+  /**
+   * Consumed
+   * ---
+   */
+
+  consumed: boolean;
+  /**
+   * Evidence
+   * ---
+   */
+
+  evidence: string;
 }
 export interface MappingRequest {
   /**
@@ -311,6 +537,12 @@ export interface Preview {
    */
 
   finalCounts?: Record<string, number>;
+  /**
+   * Finalcountusage
+   * ---
+   */
+
+  finalCountUsage?: Record<string, number>;
 }
 export interface ProviderSettings {
   /**
@@ -326,29 +558,47 @@ export interface ProviderSettings {
 
   enabled: boolean;
   /**
+   * Billingmode
+   * ---
+   */
+
+  billingMode?: 'AMOUNT' | 'COUNT' | null;
+  /**
    * Unitcents
    * ---
    */
 
-  unitCents: number;
+  unitCents?: number | null;
   /**
    * Limitcents
    * ---
    */
 
-  limitCents: number;
+  limitCents?: number | null;
   /**
    * Tasklimitcents
    * ---
    */
 
-  taskLimitCents: number;
+  taskLimitCents?: number | null;
+  /**
+   * Tasklimitcount
+   * ---
+   */
+
+  taskLimitCount?: number | null;
   /**
    * Qps
    * ---
    */
 
   qps: number;
+  /**
+   * Configversion
+   * ---
+   */
+
+  configVersion?: number | null;
 }
 export interface ProviderSettingsView {
   /**
@@ -364,29 +614,47 @@ export interface ProviderSettingsView {
 
   enabled: boolean;
   /**
+   * Billingmode
+   * ---
+   */
+
+  billingMode: 'AMOUNT' | 'COUNT';
+  /**
    * Unitcents
    * ---
    */
 
-  unitCents: number;
+  unitCents?: number | null;
   /**
    * Limitcents
    * ---
    */
 
-  limitCents: number;
+  limitCents?: number | null;
   /**
    * Tasklimitcents
    * ---
    */
 
-  taskLimitCents: number;
+  taskLimitCents?: number | null;
+  /**
+   * Tasklimitcount
+   * ---
+   */
+
+  taskLimitCount?: number | null;
   /**
    * Qps
    * ---
    */
 
   qps: number;
+  /**
+   * Configversion
+   * ---
+   */
+
+  configVersion?: number | null;
   /**
    * Configured
    * ---
@@ -430,17 +698,101 @@ export interface ProviderSettingsView {
 
   safeReason: string;
   /**
+   * Blockers
+   * ---
+   */
+
+  blockers: string[];
+  /**
    * Usedcents
    * ---
    */
 
-  usedCents: number;
+  usedCents: number | null;
+  /**
+   * Availablecount
+   * ---
+   */
+
+  availableCount: number;
+  /**
+   * Confirmedcount
+   * ---
+   */
+
+  confirmedCount: number;
+  /**
+   * Reservedcount
+   * ---
+   */
+
+  reservedCount: number;
+  /**
+   * Uncertaincount
+   * ---
+   */
+
+  uncertainCount: number;
+  /**
+   * Countinitialized
+   * ---
+   */
+
+  countInitialized: boolean;
+  /**
+   * Calibrating
+   * ---
+   */
+
+  calibrating: boolean;
+  /**
+   * Interfaceverified
+   * ---
+   */
+
+  interfaceVerified: boolean;
   /**
    * Lastverifiedat
    * ---
    */
 
   lastVerifiedAt: number | null;
+  /**
+   * Verifiedby
+   * ---
+   */
+
+  verifiedBy: number | null;
+  /**
+   * Verificationnote
+   * ---
+   */
+
+  verificationNote: string;
+  /**
+   * Lastcalibratedat
+   * ---
+   */
+
+  lastCalibratedAt: number | null;
+  /**
+   * Lastcalibratedbalance
+   * ---
+   */
+
+  lastCalibratedBalance: number | null;
+  /**
+   * Lastcalibratedby
+   * ---
+   */
+
+  lastCalibratedBy: number | null;
+  /**
+   * Calibrationnote
+   * ---
+   */
+
+  calibrationNote: string;
   /**
    * Transmission
    * ---
@@ -784,6 +1136,12 @@ export interface TaskView {
 
   counts: Record<string, number>;
   /**
+   * Billingmode
+   * ---
+   */
+
+  billingMode: 'AMOUNT' | 'COUNT';
+  /**
    * Unitcents
    * ---
    */
@@ -801,6 +1159,30 @@ export interface TaskView {
    */
 
   usedCents: number;
+  /**
+   * Tasklimitcount
+   * ---
+   */
+
+  taskLimitCount: number;
+  /**
+   * Effectivetasklimitcount
+   * ---
+   */
+
+  effectiveTaskLimitCount: number;
+  /**
+   * Configversionsnapshot
+   * ---
+   */
+
+  configVersionSnapshot: number;
+  /**
+   * Countusage
+   * ---
+   */
+
+  countUsage: Record<string, number>;
   /**
    * Events
    * ---
@@ -843,4 +1225,42 @@ export interface TaskView {
    */
 
   completedRows: number;
+}
+export interface VerificationRequest {
+  /**
+   * Configversion
+   * ---
+   */
+
+  configVersion: number;
+  /**
+   * Idempotencykey
+   * ---
+   */
+
+  idempotencyKey: string;
+  /**
+   * Reason
+   * ---
+   */
+
+  reason: string;
+  /**
+   * Verified
+   * ---
+   */
+
+  verified: boolean;
+  /**
+   * Checkedat
+   * ---
+   */
+
+  checkedAt: number;
+  /**
+   * Evidence
+   * ---
+   */
+
+  evidence: string;
 }

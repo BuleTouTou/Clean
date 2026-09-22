@@ -105,7 +105,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="房源数据清洗工具",
-    version="0.2.12",
+    version="0.2.13",
     description="本地运行的北京房源数据清洗服务",
     lifespan=lifespan,
 )
@@ -164,7 +164,28 @@ async def http_exception_handler(_request: Request, exc: HTTPException) -> JSONR
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(_request: Request, exc: RequestValidationError) -> JSONResponse:
-    return JSONResponse(status_code=422, content={"error": "请求参数无效", "detail": exc.errors()})
+    errors = exc.errors()
+    first = errors[0] if errors else {}
+    field = next((str(item) for item in reversed(first.get("loc", ())) if not isinstance(item, int)), "请求字段")
+    labels = {
+        "taskLimitCount": "单任务次数上限", "availableCount": "供应商当前剩余次数",
+        "qps": "每秒最多查询数", "configVersion": "配置版本", "checkedAt": "核对时间",
+        "idempotencyKey": "请求标识", "evidence": "证据说明", "reason": "操作原因",
+        "unitCents": "每次查询单价", "limitCents": "累计额度上限",
+        "taskLimitCents": "单任务费用上限", "budgetCents": "任务累计费用上限",
+    }
+    kind = first.get("type", "")
+    if kind in {"int_type", "int_parsing"}:
+        message = f'{labels.get(field, field)}必须为整数'
+    elif kind in {"greater_than", "greater_than_equal", "less_than", "less_than_equal"}:
+        message = f'{labels.get(field, field)}超出允许范围'
+    elif kind == "missing":
+        message = f'{labels.get(field, field)}不能为空'
+    elif kind == "extra_forbidden":
+        message = f'不支持字段 {field}，请刷新页面后重试'
+    else:
+        message = f'{labels.get(field, field)}无效'
+    return JSONResponse(status_code=422, content={"error": message, "detail": errors})
 
 
 @app.get("/healthz", include_in_schema=False)

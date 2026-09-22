@@ -40,22 +40,19 @@ def upgrade() -> None:
     )
     op.create_index("ix_user_sessions_user_id", "user_sessions", ["user_id"])
     op.create_index("ix_user_sessions_expires_at", "user_sessions", ["expires_at"])
-    op.add_column("task_reports", sa.Column("user_id", sa.Integer(), nullable=True))
-    op.create_foreign_key(
-        "fk_task_reports_user_id_users",
-        "task_reports",
-        "users",
-        ["user_id"],
-        ["id"],
-        ondelete="SET NULL",
-    )
+    with op.batch_alter_table("task_reports") as batch:
+        batch.add_column(sa.Column("user_id", sa.Integer(), nullable=True))
+        batch.create_foreign_key(
+            "fk_task_reports_user_id_users", "users", ["user_id"], ["id"], ondelete="SET NULL"
+        )
     op.create_index("ix_task_reports_user_id", "task_reports", ["user_id"])
 
 
 def downgrade() -> None:
     op.drop_index("ix_task_reports_user_id", table_name="task_reports")
-    op.drop_constraint("fk_task_reports_user_id_users", "task_reports", type_="foreignkey")
-    op.drop_column("task_reports", "user_id")
+    with op.batch_alter_table("task_reports") as batch:
+        batch.drop_constraint("fk_task_reports_user_id_users", type_="foreignkey")
+        batch.drop_column("user_id")
     op.drop_index("ix_user_sessions_expires_at", table_name="user_sessions")
     op.drop_index("ix_user_sessions_user_id", table_name="user_sessions")
     op.drop_table("user_sessions")

@@ -6,7 +6,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 from . import phone_service as service
 from . import phone_tables as tables
 from .db import User, get_report
@@ -29,6 +29,7 @@ class Preview(BaseModel):
     duplicates: int = 0
     local: dict[str, int] = Field(default_factory=dict)
     finalCounts: dict[str, int] = Field(default_factory=dict)
+    finalCountUsage: dict[str, int] = Field(default_factory=dict)
 
 
 class Event(BaseModel):
@@ -62,9 +63,14 @@ class TaskView(BaseModel):
     headers: list[str]
     preview: Preview
     counts: dict[str, int]
+    billingMode: Literal['AMOUNT', 'COUNT']
     unitCents: int
     budgetCents: int
     usedCents: int
+    taskLimitCount: int
+    effectiveTaskLimitCount: int
+    configVersionSnapshot: int
+    countUsage: dict[str, int]
     events: list[Event]
     ownerId: int
     billing: dict[str, int]
@@ -104,12 +110,16 @@ class Results(BaseModel):
 
 
 class ProviderSettings(BaseModel):
+    model_config = ConfigDict(extra='forbid')
     provider: Literal['ALIYUN', 'MIAODAYUN']
-    enabled: bool
-    unitCents: int = Field(ge=0, le=10000)
-    limitCents: int = Field(ge=0, le=100000000)
-    taskLimitCents: int = Field(ge=0, le=10000000)
-    qps: int = Field(ge=1, le=300)
+    enabled: StrictBool
+    billingMode: Literal['AMOUNT', 'COUNT'] | None = None
+    unitCents: StrictInt | None = Field(default=None, ge=0, le=10000)
+    limitCents: StrictInt | None = Field(default=None, ge=0, le=100000000)
+    taskLimitCents: StrictInt | None = Field(default=None, ge=0, le=10000000)
+    taskLimitCount: StrictInt | None = Field(default=None, ge=1, le=100000000)
+    qps: StrictInt = Field(ge=1, le=300)
+    configVersion: StrictInt | None = Field(default=None, ge=1)
 
 
 class Settings(BaseModel):
@@ -125,8 +135,23 @@ class ProviderSettingsView(ProviderSettings):
     interfaceName: str
     providerState: str
     safeReason: str
-    usedCents: int
+    blockers: list[str]
+    billingMode: Literal['AMOUNT', 'COUNT']
+    usedCents: int | None
+    availableCount: int
+    confirmedCount: int
+    reservedCount: int
+    uncertainCount: int
+    countInitialized: bool
+    calibrating: bool
+    interfaceVerified: bool
     lastVerifiedAt: float | None
+    verifiedBy: int | None
+    verificationNote: str
+    lastCalibratedAt: float | None
+    lastCalibratedBalance: int | None
+    lastCalibratedBy: int | None
+    calibrationNote: str
     transmission: str
 
 
@@ -145,9 +170,66 @@ class SelectRequest(BaseModel):
 
 
 class ActionRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
     action: Literal['start', 'pause', 'resume', 'cancel', 'retry']
-    budgetCents: int = Field(default=0, ge=0, le=10000000)
+    budgetCents: StrictInt = Field(default=0, ge=0, le=10000000)
     provider: Literal['ALIYUN', 'MIAODAYUN'] | None = None
+    taskLimitCount: StrictInt | None = Field(default=None, ge=1, le=100000000)
+    configVersion: StrictInt | None = Field(default=None, ge=1)
+    idempotencyKey: str = Field(default='', max_length=120)
+
+
+class VersionedOperation(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    configVersion: StrictInt = Field(ge=1)
+    idempotencyKey: str = Field(min_length=8, max_length=120)
+    reason: str = Field(min_length=2, max_length=500)
+
+
+class VerificationRequest(VersionedOperation):
+    verified: StrictBool
+    checkedAt: float = Field(gt=0)
+    evidence: str = Field(min_length=2, max_length=1000)
+
+
+class CalibrationRequest(VersionedOperation):
+    pass
+
+
+class CalibrationCompleteRequest(VersionedOperation):
+    availableCount: StrictInt = Field(ge=0, le=100000000)
+    checkedAt: float = Field(gt=0)
+    evidence: str = Field(min_length=2, max_length=1000)
+
+
+class ManualSettlementRequest(VersionedOperation):
+    consumed: StrictBool
+    evidence: str = Field(min_length=2, max_length=1000)
+
+
+class LedgerEntry(BaseModel):
+    id: str
+    provider: str
+    taskId: str
+    attemptId: str
+    eventType: str
+    deltaAvailable: int
+    deltaConfirmed: int
+    deltaReserved: int
+    deltaUncertain: int
+    availableAfter: int
+    confirmedAfter: int
+    reservedAfter: int
+    uncertainAfter: int
+    actorId: int | None
+    reason: str
+    evidence: str
+    createdAt: float
+
+
+class LedgerPage(BaseModel):
+    items: list[LedgerEntry]
+    total: int
 
 
 class SourceRequest(BaseModel):
@@ -179,13 +261,47 @@ def router(ready_user, admin_user):
     routes = APIRouter(prefix='/api/phone-detection', tags=['phoneDetection'])
 
     @routes.get('/settings', response_model=SettingsView, operation_id='phoneSettings')
-    def settings(_user: User = Depends(ready_user)):
-        return safe(service.settings)
+    def settings(user: User = Depends(ready_user)):
+        return safe(service.settings, user)
 
     @routes.put('/settings', response_model=SettingsView, operation_id='phoneSaveSettings')
     def save_settings(body: Settings, user: User = Depends(admin_user)):
         safe(service.save_settings, body.model_dump(), user)
-        return safe(service.settings)
+        return safe(service.settings, user)
+
+    @routes.post('/settings/{provider}/verification', response_model=SettingsView, operation_id='phoneRecordVerification')
+    def record_verification(provider: Literal['ALIYUN', 'MIAODAYUN'], body: VerificationRequest,
+                            user: User = Depends(admin_user)):
+        safe(service.record_verification, provider, body.model_dump(), user)
+        return safe(service.settings, user)
+
+    @routes.post('/settings/{provider}/calibration/start', response_model=SettingsView, operation_id='phoneStartCalibration')
+    def start_calibration(provider: Literal['ALIYUN', 'MIAODAYUN'], body: CalibrationRequest,
+                          user: User = Depends(admin_user)):
+        safe(service.start_calibration, provider, body.model_dump(), user)
+        return safe(service.settings, user)
+
+    @routes.post('/settings/{provider}/calibration/complete', response_model=SettingsView, operation_id='phoneCompleteCalibration')
+    def complete_calibration(provider: Literal['ALIYUN', 'MIAODAYUN'], body: CalibrationCompleteRequest,
+                             user: User = Depends(admin_user)):
+        safe(service.complete_calibration, provider, body.model_dump(), user)
+        return safe(service.settings, user)
+
+    @routes.post('/settings/{provider}/calibration/cancel', response_model=SettingsView, operation_id='phoneCancelCalibration')
+    def cancel_calibration(provider: Literal['ALIYUN', 'MIAODAYUN'], body: CalibrationRequest,
+                           user: User = Depends(admin_user)):
+        safe(service.cancel_calibration, provider, body.model_dump(), user)
+        return safe(service.settings, user)
+
+    @routes.get('/settings/{provider}/ledger', response_model=LedgerPage, operation_id='phoneCountLedger')
+    def count_ledger(provider: Literal['ALIYUN', 'MIAODAYUN'], page: int = Query(1, ge=1),
+                     pageSize: int = Query(50, ge=1, le=100), user: User = Depends(admin_user)):
+        return safe(service.count_ledger, user, provider, page, pageSize)
+
+    @routes.post('/settings/attempts/{attempt_id}/settle', response_model=SettingsView, operation_id='phoneSettleCountAttempt')
+    def settle_count_attempt(attempt_id: str, body: ManualSettlementRequest, user: User = Depends(admin_user)):
+        safe(service.settle_uncertain, attempt_id, body.model_dump(), user)
+        return safe(service.settings, user)
 
     @routes.get('', response_model=History, operation_id='phoneHistory')
     def history(page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=50), ownerId: int | None = Query(None, ge=1), provider: Literal['ALIYUN', 'MIAODAYUN'] | None = Query(None), user: User = Depends(ready_user)):
@@ -243,7 +359,8 @@ def router(ready_user, admin_user):
         safe(service.detail, task_id, user)
         if body.action in {'start', 'resume', 'retry'} and body.provider is None:
             raise HTTPException(422, '开始、继续或重试必须明确确认任务服务商')
-        safe(service.action, task_id, user, body.action, body.budgetCents, body.provider)
+        safe(service.action, task_id, user, body.action, body.budgetCents, body.provider,
+             body.taskLimitCount, body.configVersion, body.idempotencyKey)
         return safe(service.detail, task_id, user)
 
     @routes.get('/{task_id}/rows', response_model=Results, operation_id='phoneRows')

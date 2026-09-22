@@ -14,7 +14,7 @@ from backend.app import app
 from backend.auth import ensure_admin
 from backend.db import User, get_session_factory
 from backend import phone_service as svc, phone_tables as tables
-from backend.phone_models import PhoneAccount, PhoneProviderAccount, PhoneTask, PhoneNumber, PhoneAttempt, PhoneArtifact, PhoneOccurrence, PhoneRow
+from backend.phone_models import PhoneAccount, PhoneProviderAccount, PhoneTask, PhoneNumber, PhoneAttempt, PhoneArtifact, PhoneOccurrence, PhoneRow, PhoneCountLedger
 from backend.phone_provider import Outcome, parse_response, parse_miaodayun_response
 
 
@@ -25,7 +25,7 @@ def user(monkeypatch):
     ensure_admin()
     svc.initialize()
     with get_session_factory()() as s, s.begin():
-        for model in (PhoneArtifact, PhoneAttempt, PhoneOccurrence, PhoneNumber, PhoneRow, PhoneTask):
+        for model in (PhoneArtifact, PhoneAttempt, PhoneOccurrence, PhoneNumber, PhoneRow, PhoneTask, PhoneCountLedger):
             s.execute(delete(model))
         a = s.get(PhoneAccount, 1)
         a.used_cents, a.next_call, a.configured, a.unit_cents, a.limit_cents, a.task_limit_cents, a.qps = 0, 0, True, 5, 10000, 10000, 300
@@ -37,7 +37,10 @@ def user(monkeypatch):
         miao = s.get(PhoneProviderAccount, 'MIAODAYUN')
         miao.enabled, miao.configured, miao.used_cents, miao.next_call = False, False, 0, 0
         miao.unit_cents, miao.limit_cents, miao.task_limit_cents, miao.qps = 0, 0, 0, 1
-        miao.provider_state, miao.safe_reason = '未配置', '正式参数、白名单、计费与限流待确认'
+        miao.provider_state, miao.safe_reason, miao.billing_mode = '未配置', '接口核验与次数额度待配置', 'COUNT'
+        miao.count_initialized, miao.interface_verified, miao.calibrating = False, False, False
+        miao.initial_count = miao.adjustment_count = miao.confirmed_count = miao.reserved_count = miao.uncertain_count = 0
+        miao.task_limit_count, miao.config_version = 100, 1
         u = s.scalar(select(User).where(User.username == 'admin'))
     return u
 
@@ -61,6 +64,17 @@ def ready(user, rows=None, key=None):
     count = len(rows) if rows else 5
     svc.configure_task(task_id,user,'出售',1,2,count,[2] if rows else [3,2])
     return task_id
+
+
+def enable_miaodayun(available=100, task_limit=100, qps=10):
+    with get_session_factory()() as session, session.begin():
+        account = session.get(PhoneProviderAccount, 'MIAODAYUN')
+        account.enabled = account.configured = account.interface_verified = account.count_initialized = True
+        account.billing_mode, account.provider_state = 'COUNT', '已验证'
+        account.initial_count, account.adjustment_count = available, 0
+        account.confirmed_count = account.reserved_count = account.uncertain_count = 0
+        account.task_limit_count, account.qps, account.next_call = task_limit, qps, 0
+        return account.config_version
 
 
 class Fake:
@@ -258,14 +272,11 @@ def test_miaodayun_invalid_responses_fail_closed(body):
 
 def test_provider_selection_freezes_after_start_and_export_is_dynamic(user, monkeypatch):
     monkeypatch.setattr(svc, 'production_ready', lambda provider: provider == 'MIAODAYUN')
-    with get_session_factory()() as session, session.begin():
-        account = session.get(PhoneProviderAccount, 'MIAODAYUN')
-        account.enabled, account.configured = True, True
-        account.unit_cents, account.limit_cents, account.task_limit_cents, account.qps = 7, 1000, 1000, 20
+    version = enable_miaodayun(1000, 1000, 20)
     task_id = svc.create(file_bytes([['房源','业主电话'],['A','13800000001']]), '房源.xlsx', svc.uid(), user)
     svc.configure_task(task_id, user, '出售', 1, 2, 2, [2], 'MIAODAYUN')
     assert svc.detail(task_id, user)['providerName'] == '秒达云'
-    svc.action(task_id, user, 'start', 7, 'MIAODAYUN')
+    svc.action(task_id, user, 'start', 0, 'MIAODAYUN', 1000, version, svc.uid())
     with pytest.raises(HTTPException, match='不能修改预检范围'):
         svc.configure_task(task_id, user, '出售', 1, 2, 2, [2], 'ALIYUN')
     drain(Fake({'13800000001': Outcome('SILENT', '0', charge='billed')}))
@@ -274,27 +285,28 @@ def test_provider_selection_freezes_after_start_and_export_is_dynamic(user, monk
         snapshot = session.get(PhoneArtifact, artifact['id']).snapshot
         assert snapshot['检测服务商'] == '秒达云'
         assert snapshot['检测接口'] == 'POST /api/open/blank/check'
-        assert '阿里云' not in snapshot['金额口径']
+        assert snapshot['计费模式'] == 'COUNT'
+        assert snapshot['已确认消耗（次）'] == 1
+        assert '阿里云' not in snapshot['额度口径']
 
 
 def test_provider_throttles_and_budgets_are_independent(user, monkeypatch):
     monkeypatch.setattr(svc, 'production_ready', lambda provider: provider == 'MIAODAYUN')
+    version = enable_miaodayun(1, 100, 10)
     with get_session_factory()() as session, session.begin():
         aliyun = session.get(PhoneProviderAccount, 'ALIYUN')
-        miao = session.get(PhoneProviderAccount, 'MIAODAYUN')
-        miao.enabled, miao.configured = True, True
-        miao.unit_cents, miao.limit_cents, miao.task_limit_cents, miao.qps = 7, 7, 100, 10
         aliyun.next_call = time.time() + 100
     aliyun_task = ready(user, [['房源','业主电话'],['A','13800000001']])
     svc.action(aliyun_task, user, 'start', 5, 'ALIYUN')
     miao_task = svc.create(file_bytes([['房源','业主电话'],['B','13800000002']]), '秒达.xlsx', svc.uid(), user)
     svc.configure_task(miao_task, user, '出售', 1, 2, 2, [2], 'MIAODAYUN')
-    svc.action(miao_task, user, 'start', 7, 'MIAODAYUN')
+    svc.action(miao_task, user, 'start', 0, 'MIAODAYUN', 100, version, svc.uid())
     miao = Fake()
     assert svc.tick({'ALIYUN': Fake(), 'MIAODAYUN': miao}, now=time.time() + 10)
     assert miao.calls == ['13800000002']
     with get_session_factory()() as session:
-        assert session.get(PhoneProviderAccount, 'MIAODAYUN').used_cents == 7
+        account = session.get(PhoneProviderAccount, 'MIAODAYUN')
+        assert account.confirmed_count == 1 and svc.count_available(account) == 0
         assert session.get(PhoneProviderAccount, 'ALIYUN').used_cents == 0
 
 
@@ -310,15 +322,301 @@ def test_settings_api_is_provider_scoped_and_never_returns_secrets(user, monkeyp
         payload = view.json()
         assert [item['provider'] for item in payload['providers']] == ['ALIYUN','MIAODAYUN']
         miao = payload['providers'][1]
-        assert not miao['available'] and miao['providerState'] == '待验证'
+        assert not miao['available'] and miao['providerState'] == '待核验'
+        assert miao['billingMode'] == 'COUNT' and miao['unitCents'] is None
         assert 'private-app' not in str(payload)
         saved = client.put('/api/phone-detection/settings', json={'retentionDays':45, 'providers':[
-            {'provider':'ALIYUN','enabled':True,'unitCents':5,'limitCents':10000,'taskLimitCents':10000,'qps':5},
-            {'provider':'MIAODAYUN','enabled':True,'unitCents':7,'limitCents':7000,'taskLimitCents':700,'qps':10},
+            {'provider':'ALIYUN','enabled':True,'billingMode':'AMOUNT','unitCents':5,'limitCents':10000,'taskLimitCents':10000,'qps':5},
+            {'provider':'MIAODAYUN','enabled':True,'billingMode':'COUNT','taskLimitCount':100,'qps':1,'configVersion':miao['configVersion']},
         ]})
         assert saved.status_code == 200, saved.text
         assert saved.json()['retentionDays'] == 45
         assert not saved.json()['providers'][1]['available']
+
+
+def test_miaodayun_initialization_is_append_only_and_idempotent(user):
+    start_key, complete_key = svc.uid(), svc.uid()
+    svc.start_calibration('MIAODAYUN', {'configVersion': 1, 'idempotencyKey': start_key, 'reason': '首次人工核对'}, user)
+    values = {'configVersion': 2, 'idempotencyKey': complete_key, 'reason': '首次人工核对',
+              'availableCount': 998, 'checkedAt': time.time(), 'evidence': '供应商后台脱敏余额截图编号 smoke-after'}
+    svc.complete_calibration('MIAODAYUN', values, user)
+    svc.complete_calibration('MIAODAYUN', values, user)
+    with get_session_factory()() as session:
+        account = session.get(PhoneProviderAccount, 'MIAODAYUN')
+        assert account.initial_count == 998 and account.adjustment_count == 0
+        assert svc.count_available(account) == 998 and account.count_initialized
+        entries = session.scalars(select(PhoneCountLedger).where(PhoneCountLedger.provider == 'MIAODAYUN')).all()
+        assert [entry.event_type for entry in entries] == ['CALIBRATION_START', 'INITIALIZE']
+
+
+def test_miaodayun_count_success_uncertain_retry_and_manual_settlement(user, monkeypatch):
+    monkeypatch.setattr(svc, 'production_ready', lambda provider: provider == 'MIAODAYUN')
+    version = enable_miaodayun(3, 3)
+    task_id = svc.create(file_bytes([['房源','业主电话'],['A','13800000001']]), '次数.xlsx', svc.uid(), user)
+    svc.configure_task(task_id, user, '出售', 1, 2, 2, [2], 'MIAODAYUN')
+    svc.action(task_id, user, 'start', 0, 'MIAODAYUN', 3, version, svc.uid())
+    drain(Fake({'13800000001': Outcome(reason='响应缺失，消费未知')}))
+    first = svc.detail(task_id, user)
+    assert first['countUsage'] == {'confirmed': 0, 'reserved': 0, 'uncertain': 1, 'occupied': 1}
+    svc.action(task_id, user, 'retry', 0, 'MIAODAYUN', 3, version, svc.uid())
+    drain(Fake())
+    second = svc.detail(task_id, user)
+    assert second['countUsage'] == {'confirmed': 1, 'reserved': 0, 'uncertain': 1, 'occupied': 2}
+    with get_session_factory()() as session:
+        uncertain = session.scalar(select(PhoneAttempt).where(PhoneAttempt.task_id == task_id, PhoneAttempt.state == 'uncertain'))
+        attempt_id = uncertain.id
+    key = svc.uid()
+    values = {'configVersion': version, 'idempotencyKey': key, 'reason': '后台逐笔核对',
+              'evidence': '脱敏请求标识匹配供应商消耗记录', 'consumed': True}
+    svc.settle_uncertain(attempt_id, values, user)
+    svc.settle_uncertain(attempt_id, values, user)
+    with get_session_factory()() as session:
+        account = session.get(PhoneProviderAccount, 'MIAODAYUN')
+        assert (svc.count_available(account), account.confirmed_count, account.reserved_count, account.uncertain_count) == (1, 2, 0, 0)
+
+
+def test_miaodayun_last_count_is_reserved_once_across_tasks(user, monkeypatch):
+    monkeypatch.setattr(svc, 'production_ready', lambda provider: provider == 'MIAODAYUN')
+    version = enable_miaodayun(1, 2)
+    task_ids = []
+    for phone in ('13800000001', '13800000002'):
+        task_id = svc.create(file_bytes([['房源','业主电话'],['A',phone]]), '次数.xlsx', svc.uid(), user)
+        svc.configure_task(task_id, user, '出售', 1, 2, 2, [2], 'MIAODAYUN')
+        svc.action(task_id, user, 'start', 0, 'MIAODAYUN', 2, version, svc.uid())
+        task_ids.append(task_id)
+    fake = Fake()
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(lambda _: svc.tick(fake, now=time.time() + 10), range(2)))
+    drain(fake)
+    assert len(fake.calls) == 1
+    assert sorted(svc.detail(task_id, user)['state'] for task_id in task_ids) == ['completed', 'paused']
+    with get_session_factory()() as session:
+        account = session.get(PhoneProviderAccount, 'MIAODAYUN')
+        assert (svc.count_available(account), account.confirmed_count, account.reserved_count) == (0, 1, 0)
+
+
+def test_miaodayun_rejects_old_amount_configuration(user):
+    with pytest.raises(HTTPException, match='按次数管理'):
+        svc.save_settings({'retentionDays': 30, 'providers': [{
+            'provider': 'MIAODAYUN', 'enabled': True, 'billingMode': 'COUNT', 'unitCents': 1,
+            'limitCents': 1000, 'taskLimitCents': 100, 'taskLimitCount': None, 'qps': 1, 'configVersion': 1,
+        }]}, user)
+
+
+@pytest.mark.parametrize(('action_name', 'state'), [('start', 'ready'), ('resume', 'paused'), ('retry', 'failed')])
+def test_miaodayun_historical_amount_tasks_cannot_dispatch(user, monkeypatch, action_name, state):
+    monkeypatch.setattr(svc, 'production_ready', lambda provider: True)
+    enable_miaodayun()
+    task_id = ready(user, [['房源', '业主电话'], ['A', '13800000001']])
+    with get_session_factory()() as session, session.begin():
+        task = session.get(PhoneTask, task_id)
+        task.provider, task.state = 'MIAODAYUN', state
+        task.unit_cents, task.budget_cents = 1, 100
+        account = session.get(PhoneProviderAccount, 'MIAODAYUN')
+        account.unit_cents, account.limit_cents, account.task_limit_cents = 1, 100, 100
+    with pytest.raises(HTTPException, match='管理模式'):
+        svc.action(task_id, user, action_name, 100, 'MIAODAYUN')
+    with get_session_factory()() as session, session.begin():
+        session.get(PhoneTask, task_id).state = 'queued'
+    fake = Fake()
+    assert svc.tick(fake, now=time.time() + 10) is False
+    assert not fake.calls
+    assert svc.detail(task_id, user)['state'] == 'paused'
+
+
+def test_miaodayun_first_start_rechecks_current_config_version(user, monkeypatch):
+    monkeypatch.setattr(svc, 'production_ready', lambda provider: True)
+    version = enable_miaodayun()
+    task_id = ready(user, [['房源', '业主电话'], ['A', '13800000001']])
+    svc.configure_task(task_id, user, '出售', 1, 2, 2, [2], 'MIAODAYUN')
+    with get_session_factory()() as session, session.begin():
+        session.get(PhoneProviderAccount, 'MIAODAYUN').config_version += 1
+    with pytest.raises(HTTPException, match='重新预检'):
+        svc.action(task_id, user, 'start', 0, 'MIAODAYUN', 100, version, svc.uid())
+    assert svc.detail(task_id, user)['state'] == 'ready'
+    svc.configure_task(task_id, user, '出售', 1, 2, 2, [2], 'MIAODAYUN')
+    svc.action(task_id, user, 'start', 0, 'MIAODAYUN', 100, version + 1, svc.uid())
+    assert svc.detail(task_id, user)['state'] == 'queued'
+
+
+def test_miaodayun_action_receipt_survives_fast_failure_and_binds_payload(user, monkeypatch):
+    monkeypatch.setattr(svc, 'production_ready', lambda provider: True)
+    version = enable_miaodayun(10, 10)
+    task_id = ready(user, [['房源', '业主电话'], ['A', '13800000001']])
+    svc.configure_task(task_id, user, '出售', 1, 2, 2, [2], 'MIAODAYUN')
+    start_key, retry_key = svc.uid(), svc.uid()
+    fake = Fake({'13800000001': Outcome(reason='响应缺失，消费未知')})
+    svc.action(task_id, user, 'start', 0, 'MIAODAYUN', 10, version, start_key)
+    drain(fake)
+    svc.action(task_id, user, 'start', 0, 'MIAODAYUN', 10, version, start_key)
+    assert svc.detail(task_id, user)['state'] == 'failed'
+    svc.action(task_id, user, 'retry', 0, 'MIAODAYUN', 10, version, retry_key)
+    drain(fake)
+    svc.action(task_id, user, 'retry', 0, 'MIAODAYUN', 10, version, retry_key)
+    drain(fake)
+    assert len(fake.calls) == 2
+    assert svc.detail(task_id, user)['countUsage']['occupied'] == 2
+    with pytest.raises(HTTPException, match='同一操作标识'):
+        svc.action(task_id, user, 'retry', 0, 'MIAODAYUN', 9, version, retry_key)
+
+
+def test_miaodayun_late_response_settles_original_attempt_not_new_retry(user, monkeypatch):
+    monkeypatch.setattr(svc, 'production_ready', lambda provider: True)
+    version = enable_miaodayun(3, 3)
+    task_id = ready(user, [['房源', '业主电话'], ['A', '13800000001']])
+    svc.configure_task(task_id, user, '出售', 1, 2, 2, [2], 'MIAODAYUN')
+    svc.action(task_id, user, 'start', 0, 'MIAODAYUN', 3, version, svc.uid())
+    started = time.time() + 10
+
+    class LateResponse:
+        def query(self, phone, attempt_id):
+            assert svc.tick(Fake(), now=started + 121) is False
+            svc.action(task_id, user, 'retry', 0, 'MIAODAYUN', 3, version, svc.uid())
+            assert svc.tick(Fake(), now=started + 122)
+            return Outcome('RISK', 'OK', charge='billed')
+
+    assert svc.tick(LateResponse(), now=started)
+    with get_session_factory()() as session:
+        account = session.get(PhoneProviderAccount, 'MIAODAYUN')
+        assert (svc.count_available(account), account.confirmed_count, account.reserved_count, account.uncertain_count) == (1, 2, 0, 0)
+        assert session.scalar(select(PhoneNumber.status).where(PhoneNumber.task_id == task_id)) == 'NORMAL'
+        attempts = session.scalars(select(PhoneAttempt).where(PhoneAttempt.task_id == task_id)).all()
+        assert len(attempts) == 2 and all(item.state == 'billed' for item in attempts)
+    assert svc.detail(task_id, user)['state'] == 'completed'
+
+
+def test_miaodayun_late_conflict_after_manual_settlement_requires_review(user, monkeypatch):
+    monkeypatch.setattr(svc, 'production_ready', lambda provider: True)
+    version = enable_miaodayun(3, 3)
+    task_id = ready(user, [['房源', '业主电话'], ['A', '13800000001']])
+    svc.configure_task(task_id, user, '出售', 1, 2, 2, [2], 'MIAODAYUN')
+    svc.action(task_id, user, 'start', 0, 'MIAODAYUN', 3, version, svc.uid())
+    started = time.time() + 10
+
+    class LateResponse:
+        def query(self, phone, attempt_id):
+            assert svc.tick(Fake(), now=started + 121) is False
+            svc.settle_uncertain(attempt_id, {'configVersion': version, 'idempotencyKey': svc.uid(),
+                'reason': '逐笔人工核对', 'evidence': '脱敏账单记录未发现消费', 'consumed': False}, user)
+            return Outcome('NORMAL', 'OK', charge='billed')
+
+    assert svc.tick(LateResponse(), now=started)
+    with get_session_factory()() as session:
+        account = session.get(PhoneProviderAccount, 'MIAODAYUN')
+        assert (svc.count_available(account), account.confirmed_count, account.reserved_count, account.uncertain_count) == (3, 0, 0, 0)
+        assert account.provider_state == '暂不可用'
+        assert session.scalar(select(PhoneCountLedger).where(PhoneCountLedger.event_type == 'LATE_EVIDENCE_REVIEW'))
+        assert session.scalar(select(PhoneAttempt.state).where(PhoneAttempt.task_id == task_id)) == 'free'
+
+
+def test_miaodayun_settings_cannot_clear_provider_failure_gate(user):
+    version = enable_miaodayun(10, 10)
+    with get_session_factory()() as session, session.begin():
+        account = session.get(PhoneProviderAccount, 'MIAODAYUN')
+        account.provider_state, account.safe_reason = '暂不可用', '供应商鉴权或余额异常'
+    svc.save_settings({'retentionDays': 30, 'providers': [{
+        'provider': 'MIAODAYUN', 'enabled': True, 'billingMode': 'COUNT', 'unitCents': None,
+        'limitCents': None, 'taskLimitCents': None, 'taskLimitCount': 10, 'qps': 1,
+        'configVersion': version,
+    }]}, user)
+    with get_session_factory()() as session:
+        account = session.get(PhoneProviderAccount, 'MIAODAYUN')
+        assert account.provider_state == '暂不可用'
+        assert '供应商鉴权或余额异常' in svc.provider_blockers(account)
+
+
+def test_expired_count_task_keeps_reconcilable_uncertain_ledger(user, monkeypatch):
+    monkeypatch.setattr(svc, 'production_ready', lambda provider: provider == 'MIAODAYUN')
+    version = enable_miaodayun(2, 2)
+    task_id = svc.create(file_bytes([['房源','业主电话'],['A','13800000001']]), '次数.xlsx', svc.uid(), user)
+    svc.configure_task(task_id, user, '出售', 1, 2, 2, [2], 'MIAODAYUN')
+    svc.action(task_id, user, 'start', 0, 'MIAODAYUN', 2, version, svc.uid())
+    drain(Fake({'13800000001': Outcome(reason='响应缺失，消费未知')}))
+    with get_session_factory()() as session, session.begin():
+        attempt_id = session.scalar(select(PhoneAttempt.id).where(PhoneAttempt.task_id == task_id))
+        session.get(PhoneTask, task_id).expires_at = time.time() - 1
+    svc.expire()
+    with get_session_factory()() as session:
+        assert session.get(PhoneAttempt, attempt_id) is None
+        assert session.scalar(select(PhoneCountLedger).where(PhoneCountLedger.attempt_id == attempt_id))
+    svc.settle_uncertain(attempt_id, {'configVersion': version, 'idempotencyKey': svc.uid(),
+        'reason': '到期后核对', 'evidence': '供应商后台未发现对应消费', 'consumed': False}, user)
+    view = svc.detail(task_id, user)
+    assert view['expired'] and view['countUsage'] == {'confirmed': 0, 'reserved': 0, 'uncertain': 0, 'occupied': 0}
+    with get_session_factory()() as session:
+        account = session.get(PhoneProviderAccount, 'MIAODAYUN')
+        assert svc.count_available(account) == 2 and account.uncertain_count == 0
+
+
+def test_expiry_preserves_live_count_lease_then_moves_stale_reservation_to_uncertain(user, monkeypatch):
+    monkeypatch.setattr(svc, 'production_ready', lambda provider: True)
+    version = enable_miaodayun(2, 2)
+    task_id = ready(user, [['房源', '业主电话'], ['A', '13800000001']])
+    svc.configure_task(task_id, user, '出售', 1, 2, 2, [2], 'MIAODAYUN')
+    attempt_id = svc.uid()
+    with get_session_factory()() as session, session.begin():
+        task = session.get(PhoneTask, task_id)
+        task.state, task.expires_at = 'running', time.time() - 1
+        number = session.scalar(select(PhoneNumber).where(PhoneNumber.task_id == task_id))
+        number.status, number.active_attempt, number.lease_until = 'RUNNING', attempt_id, time.time() + 60
+        session.add(PhoneAttempt(id=attempt_id, task_id=task_id, number_id=number.id,
+                                 provider='MIAODAYUN', billing_mode='COUNT', reserved_count=1,
+                                 reserved_cents=0, started_at=time.time() - 60))
+        session.get(PhoneProviderAccount, 'MIAODAYUN').reserved_count = 1
+    svc.expire()
+    with get_session_factory()() as session, session.begin():
+        assert not session.get(PhoneTask, task_id).expired
+        assert session.get(PhoneAttempt, attempt_id).state == 'running'
+        session.scalar(select(PhoneNumber).where(PhoneNumber.task_id == task_id)).lease_until = time.time() - 1
+    svc.expire()
+    svc.expire()
+    with get_session_factory()() as session:
+        account = session.get(PhoneProviderAccount, 'MIAODAYUN')
+        assert (svc.count_available(account), account.reserved_count, account.uncertain_count) == (1, 0, 1)
+        assert session.get(PhoneAttempt, attempt_id) is None
+        entries = session.scalars(select(PhoneCountLedger).where(
+            PhoneCountLedger.attempt_id == attempt_id, PhoneCountLedger.event_type == 'LEASE_TO_UNCERTAIN')).all()
+        assert len(entries) == 1
+        assert session.get(PhoneTask, task_id).preview['finalCountUsage']['uncertain'] == 1
+    svc.settle_uncertain(attempt_id, {'configVersion': version, 'idempotencyKey': svc.uid(),
+        'reason': '到期后核对', 'evidence': '脱敏账单确认未消耗', 'consumed': False}, user)
+    assert svc.detail(task_id, user)['countUsage']['occupied'] == 0
+
+
+@pytest.mark.parametrize('manual_consumed', [None, False, True])
+def test_late_count_response_after_privacy_cleanup_is_settled_once(user, monkeypatch, manual_consumed):
+    monkeypatch.setattr(svc, 'production_ready', lambda provider: True)
+    version = enable_miaodayun(3, 3)
+    task_id = ready(user, [['房源', '业主电话'], ['A', '13800000001']])
+    svc.configure_task(task_id, user, '出售', 1, 2, 2, [2], 'MIAODAYUN')
+    svc.action(task_id, user, 'start', 0, 'MIAODAYUN', 3, version, svc.uid())
+    attempt_ids = []
+
+    class LateResponse:
+        def query(self, phone, attempt_id):
+            attempt_ids.append(attempt_id)
+            with get_session_factory()() as session, session.begin():
+                session.get(PhoneTask, task_id).expires_at = time.time() - 1
+                session.scalar(select(PhoneNumber).where(PhoneNumber.task_id == task_id)).lease_until = time.time() - 1
+            svc.expire()
+            if manual_consumed is not None:
+                svc.settle_uncertain(attempt_id, {'configVersion': version, 'idempotencyKey': svc.uid(),
+                    'reason': '到期后人工核对', 'evidence': '脱敏逐笔账单记录', 'consumed': manual_consumed}, user)
+            return Outcome('NORMAL', 'OK', charge='billed')
+
+    assert svc.tick(LateResponse(), now=time.time() + 10)
+    with get_session_factory()() as session, session.begin():
+        svc.lock(session)
+        account = svc.lock_provider(session, 'MIAODAYUN')
+        task = session.get(PhoneTask, task_id)
+        # Duplicate evidence cannot double-charge the retained ledger either.
+        svc._settle_expired_count_response(session, account, task, attempt_ids[0], Outcome('NORMAL', 'OK', charge='billed'))
+        assert task.expired and session.get(PhoneAttempt, attempt_ids[0]) is None
+        confirmed = 0 if manual_consumed is False else 1
+        assert (svc.count_available(account), account.confirmed_count, account.reserved_count, account.uncertain_count) == (3 - confirmed, confirmed, 0, 0)
+        assert task.preview['finalCountUsage']['confirmed'] == confirmed
+        reviews = session.scalars(select(PhoneCountLedger).where(PhoneCountLedger.event_type == 'LATE_EVIDENCE_REVIEW')).all()
+        assert len(reviews) == (1 if manual_consumed is False else 0)
 
 
 def test_http_requires_explicit_provider_and_blocks_unverified_miaodayun(user, monkeypatch):
@@ -337,7 +635,9 @@ def test_http_requires_explicit_provider_and_blocks_unverified_miaodayun(user, m
         checked = client.post(f'/api/phone-detection/{task_id}/precheck', json={**base, 'provider':'MIAODAYUN'})
         assert checked.status_code == 200 and checked.json()['provider'] == 'MIAODAYUN'
         assert client.post(f'/api/phone-detection/{task_id}/action', json={'action':'start','budgetCents':14}).status_code == 422
-        blocked = client.post(f'/api/phone-detection/{task_id}/action', json={'action':'start','budgetCents':14,'provider':'MIAODAYUN'})
+        blocked = client.post(f'/api/phone-detection/{task_id}/action', json={
+            'action':'start','budgetCents':0,'provider':'MIAODAYUN',
+            'taskLimitCount':100,'configVersion':checked.json()['configVersionSnapshot'],'idempotencyKey':svc.uid()})
         assert blocked.status_code == 409 and '尚不可用' in blocked.json()['error']
 
 

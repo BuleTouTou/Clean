@@ -5,7 +5,7 @@
 /* oxlint-disable */
 /* oxcformat-ignore */
 /**
- * 房源数据清洗工具 - version 0.2.12
+ * 房源数据清洗工具 - version 0.2.13
  *
  * 本地运行的北京房源数据清洗服务
  *
@@ -60,14 +60,20 @@ interface phoneSettingsExtraConfig {}
  *     provider: "ALIYUN" | "MIAODAYUN"
  *     // [title] Enabled
  *     enabled: boolean
+ *     // [title] Billingmode
+ *     billingMode: "AMOUNT" | "COUNT"
  *     // [title] Unitcents
- *     unitCents: number
+ *     unitCents?: number | null
  *     // [title] Limitcents
- *     limitCents: number
+ *     limitCents?: number | null
  *     // [title] Tasklimitcents
- *     taskLimitCents: number
+ *     taskLimitCents?: number | null
+ *     // [title] Tasklimitcount
+ *     taskLimitCount?: number | null
  *     // [title] Qps
  *     qps: number
+ *     // [title] Configversion
+ *     configVersion?: number | null
  *     // [title] Configured
  *     configured: boolean
  *     // [title] Credentialsready
@@ -82,10 +88,40 @@ interface phoneSettingsExtraConfig {}
  *     providerState: string
  *     // [title] Safereason
  *     safeReason: string
+ *     // [title] Blockers
+ *     // [items] start
+ *     // [items] end
+ *     blockers: string[]
  *     // [title] Usedcents
- *     usedCents: number
+ *     usedCents: number | null
+ *     // [title] Availablecount
+ *     availableCount: number
+ *     // [title] Confirmedcount
+ *     confirmedCount: number
+ *     // [title] Reservedcount
+ *     reservedCount: number
+ *     // [title] Uncertaincount
+ *     uncertainCount: number
+ *     // [title] Countinitialized
+ *     countInitialized: boolean
+ *     // [title] Calibrating
+ *     calibrating: boolean
+ *     // [title] Interfaceverified
+ *     interfaceVerified: boolean
  *     // [title] Lastverifiedat
  *     lastVerifiedAt: number | null
+ *     // [title] Verifiedby
+ *     verifiedBy: number | null
+ *     // [title] Verificationnote
+ *     verificationNote: string
+ *     // [title] Lastcalibratedat
+ *     lastCalibratedAt: number | null
+ *     // [title] Lastcalibratedbalance
+ *     lastCalibratedBalance: number | null
+ *     // [title] Lastcalibratedby
+ *     lastCalibratedBy: number | null
+ *     // [title] Calibrationnote
+ *     calibrationNote: string
  *     // [title] Transmission
  *     transmission: string
  *   }>
@@ -136,14 +172,20 @@ interface phoneSaveSettingsExtraConfig {
  *     provider: "ALIYUN" | "MIAODAYUN"
  *     // [title] Enabled
  *     enabled: boolean
+ *     // [title] Billingmode
+ *     billingMode?: "AMOUNT" | "COUNT" | null
  *     // [title] Unitcents
- *     unitCents: number
+ *     unitCents?: number | null
  *     // [title] Limitcents
- *     limitCents: number
+ *     limitCents?: number | null
  *     // [title] Tasklimitcents
- *     taskLimitCents: number
+ *     taskLimitCents?: number | null
+ *     // [title] Tasklimitcount
+ *     taskLimitCount?: number | null
  *     // [title] Qps
  *     qps: number
+ *     // [title] Configversion
+ *     configVersion?: number | null
  *   }>
  *   // [title] Retentiondays
  *   retentionDays: number
@@ -164,14 +206,20 @@ interface phoneSaveSettingsExtraConfig {
  *     provider: "ALIYUN" | "MIAODAYUN"
  *     // [title] Enabled
  *     enabled: boolean
+ *     // [title] Billingmode
+ *     billingMode: "AMOUNT" | "COUNT"
  *     // [title] Unitcents
- *     unitCents: number
+ *     unitCents?: number | null
  *     // [title] Limitcents
- *     limitCents: number
+ *     limitCents?: number | null
  *     // [title] Tasklimitcents
- *     taskLimitCents: number
+ *     taskLimitCents?: number | null
+ *     // [title] Tasklimitcount
+ *     taskLimitCount?: number | null
  *     // [title] Qps
  *     qps: number
+ *     // [title] Configversion
+ *     configVersion?: number | null
  *     // [title] Configured
  *     configured: boolean
  *     // [title] Credentialsready
@@ -186,10 +234,40 @@ interface phoneSaveSettingsExtraConfig {
  *     providerState: string
  *     // [title] Safereason
  *     safeReason: string
+ *     // [title] Blockers
+ *     // [items] start
+ *     // [items] end
+ *     blockers: string[]
  *     // [title] Usedcents
- *     usedCents: number
+ *     usedCents: number | null
+ *     // [title] Availablecount
+ *     availableCount: number
+ *     // [title] Confirmedcount
+ *     confirmedCount: number
+ *     // [title] Reservedcount
+ *     reservedCount: number
+ *     // [title] Uncertaincount
+ *     uncertainCount: number
+ *     // [title] Countinitialized
+ *     countInitialized: boolean
+ *     // [title] Calibrating
+ *     calibrating: boolean
+ *     // [title] Interfaceverified
+ *     interfaceVerified: boolean
  *     // [title] Lastverifiedat
  *     lastVerifiedAt: number | null
+ *     // [title] Verifiedby
+ *     verifiedBy: number | null
+ *     // [title] Verificationnote
+ *     verificationNote: string
+ *     // [title] Lastcalibratedat
+ *     lastCalibratedAt: number | null
+ *     // [title] Lastcalibratedbalance
+ *     lastCalibratedBalance: number | null
+ *     // [title] Lastcalibratedby
+ *     lastCalibratedBy: number | null
+ *     // [title] Calibrationnote
+ *     calibrationNote: string
  *     // [title] Transmission
  *     transmission: string
  *   }>
@@ -213,6 +291,863 @@ export function phoneSaveSettings<
     url,
     data,
     method: 'PUT'
+  });
+}
+
+interface phoneRecordVerificationExtraConfig {
+  pathParams: {
+    /**
+     * Provider
+     * ---
+     */
+
+    provider: 'ALIYUN' | 'MIAODAYUN';
+  };
+  data: ComponentTypes.VerificationRequest;
+}
+/**
+ * ---
+ *
+ * [POST] Record Verification
+ *
+ * **path:** /api/phone-detection/settings/{provider}/verification
+ *
+ * ---
+ *
+ * **Path Parameters**
+ * ```ts
+ * type PathParameters = {
+ *   // [title] Provider
+ *   provider: "ALIYUN" | "MIAODAYUN"
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **RequestBody**
+ * ```ts
+ * type RequestBody = {
+ *   // [title] Configversion
+ *   configVersion: number
+ *   // [title] Idempotencykey
+ *   idempotencyKey: string
+ *   // [title] Reason
+ *   reason: string
+ *   // [title] Verified
+ *   verified: boolean
+ *   // [title] Checkedat
+ *   checkedAt: number
+ *   // [title] Evidence
+ *   evidence: string
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Response**
+ * ```ts
+ * type Response = {
+ *   // [title] Providers
+ *   // [items] start
+ *   // [title] ProviderSettingsView
+ *   // [items] end
+ *   providers: Array<{
+ *     // [title] Provider
+ *     provider: "ALIYUN" | "MIAODAYUN"
+ *     // [title] Enabled
+ *     enabled: boolean
+ *     // [title] Billingmode
+ *     billingMode: "AMOUNT" | "COUNT"
+ *     // [title] Unitcents
+ *     unitCents?: number | null
+ *     // [title] Limitcents
+ *     limitCents?: number | null
+ *     // [title] Tasklimitcents
+ *     taskLimitCents?: number | null
+ *     // [title] Tasklimitcount
+ *     taskLimitCount?: number | null
+ *     // [title] Qps
+ *     qps: number
+ *     // [title] Configversion
+ *     configVersion?: number | null
+ *     // [title] Configured
+ *     configured: boolean
+ *     // [title] Credentialsready
+ *     credentialsReady: boolean
+ *     // [title] Available
+ *     available: boolean
+ *     // [title] Providername
+ *     providerName: string
+ *     // [title] Interfacename
+ *     interfaceName: string
+ *     // [title] Providerstate
+ *     providerState: string
+ *     // [title] Safereason
+ *     safeReason: string
+ *     // [title] Blockers
+ *     // [items] start
+ *     // [items] end
+ *     blockers: string[]
+ *     // [title] Usedcents
+ *     usedCents: number | null
+ *     // [title] Availablecount
+ *     availableCount: number
+ *     // [title] Confirmedcount
+ *     confirmedCount: number
+ *     // [title] Reservedcount
+ *     reservedCount: number
+ *     // [title] Uncertaincount
+ *     uncertainCount: number
+ *     // [title] Countinitialized
+ *     countInitialized: boolean
+ *     // [title] Calibrating
+ *     calibrating: boolean
+ *     // [title] Interfaceverified
+ *     interfaceVerified: boolean
+ *     // [title] Lastverifiedat
+ *     lastVerifiedAt: number | null
+ *     // [title] Verifiedby
+ *     verifiedBy: number | null
+ *     // [title] Verificationnote
+ *     verificationNote: string
+ *     // [title] Lastcalibratedat
+ *     lastCalibratedAt: number | null
+ *     // [title] Lastcalibratedbalance
+ *     lastCalibratedBalance: number | null
+ *     // [title] Lastcalibratedby
+ *     lastCalibratedBy: number | null
+ *     // [title] Calibrationnote
+ *     calibrationNote: string
+ *     // [title] Transmission
+ *     transmission: string
+ *   }>
+ *   // [title] Retentiondays
+ *   retentionDays: number
+ * }
+ * ```
+ *
+ */
+export function phoneRecordVerification<
+  Config extends Alova2MethodConfig<ComponentTypes.SettingsView> & phoneRecordVerificationExtraConfig
+>(config: Config): Alova2Method<ExtractResponded<Config, 'phoneRecordVerification', ComponentTypes.SettingsView>> {
+  const { url, data, mergedConfig } = buildPayload(
+    '/api/phone-detection/settings/{provider}/verification',
+    phoneDetectionDefaultConfig,
+    phoneRecordVerification.name,
+    config
+  );
+  return alovaInstance.Request<ExtractResponded<Config, 'phoneRecordVerification', ComponentTypes.SettingsView>>({
+    ...mergedConfig,
+    url,
+    data,
+    method: 'POST'
+  });
+}
+
+interface phoneStartCalibrationExtraConfig {
+  pathParams: {
+    /**
+     * Provider
+     * ---
+     */
+
+    provider: 'ALIYUN' | 'MIAODAYUN';
+  };
+  data: ComponentTypes.CalibrationRequest;
+}
+/**
+ * ---
+ *
+ * [POST] Start Calibration
+ *
+ * **path:** /api/phone-detection/settings/{provider}/calibration/start
+ *
+ * ---
+ *
+ * **Path Parameters**
+ * ```ts
+ * type PathParameters = {
+ *   // [title] Provider
+ *   provider: "ALIYUN" | "MIAODAYUN"
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **RequestBody**
+ * ```ts
+ * type RequestBody = {
+ *   // [title] Configversion
+ *   configVersion: number
+ *   // [title] Idempotencykey
+ *   idempotencyKey: string
+ *   // [title] Reason
+ *   reason: string
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Response**
+ * ```ts
+ * type Response = {
+ *   // [title] Providers
+ *   // [items] start
+ *   // [title] ProviderSettingsView
+ *   // [items] end
+ *   providers: Array<{
+ *     // [title] Provider
+ *     provider: "ALIYUN" | "MIAODAYUN"
+ *     // [title] Enabled
+ *     enabled: boolean
+ *     // [title] Billingmode
+ *     billingMode: "AMOUNT" | "COUNT"
+ *     // [title] Unitcents
+ *     unitCents?: number | null
+ *     // [title] Limitcents
+ *     limitCents?: number | null
+ *     // [title] Tasklimitcents
+ *     taskLimitCents?: number | null
+ *     // [title] Tasklimitcount
+ *     taskLimitCount?: number | null
+ *     // [title] Qps
+ *     qps: number
+ *     // [title] Configversion
+ *     configVersion?: number | null
+ *     // [title] Configured
+ *     configured: boolean
+ *     // [title] Credentialsready
+ *     credentialsReady: boolean
+ *     // [title] Available
+ *     available: boolean
+ *     // [title] Providername
+ *     providerName: string
+ *     // [title] Interfacename
+ *     interfaceName: string
+ *     // [title] Providerstate
+ *     providerState: string
+ *     // [title] Safereason
+ *     safeReason: string
+ *     // [title] Blockers
+ *     // [items] start
+ *     // [items] end
+ *     blockers: string[]
+ *     // [title] Usedcents
+ *     usedCents: number | null
+ *     // [title] Availablecount
+ *     availableCount: number
+ *     // [title] Confirmedcount
+ *     confirmedCount: number
+ *     // [title] Reservedcount
+ *     reservedCount: number
+ *     // [title] Uncertaincount
+ *     uncertainCount: number
+ *     // [title] Countinitialized
+ *     countInitialized: boolean
+ *     // [title] Calibrating
+ *     calibrating: boolean
+ *     // [title] Interfaceverified
+ *     interfaceVerified: boolean
+ *     // [title] Lastverifiedat
+ *     lastVerifiedAt: number | null
+ *     // [title] Verifiedby
+ *     verifiedBy: number | null
+ *     // [title] Verificationnote
+ *     verificationNote: string
+ *     // [title] Lastcalibratedat
+ *     lastCalibratedAt: number | null
+ *     // [title] Lastcalibratedbalance
+ *     lastCalibratedBalance: number | null
+ *     // [title] Lastcalibratedby
+ *     lastCalibratedBy: number | null
+ *     // [title] Calibrationnote
+ *     calibrationNote: string
+ *     // [title] Transmission
+ *     transmission: string
+ *   }>
+ *   // [title] Retentiondays
+ *   retentionDays: number
+ * }
+ * ```
+ *
+ */
+export function phoneStartCalibration<
+  Config extends Alova2MethodConfig<ComponentTypes.SettingsView> & phoneStartCalibrationExtraConfig
+>(config: Config): Alova2Method<ExtractResponded<Config, 'phoneStartCalibration', ComponentTypes.SettingsView>> {
+  const { url, data, mergedConfig } = buildPayload(
+    '/api/phone-detection/settings/{provider}/calibration/start',
+    phoneDetectionDefaultConfig,
+    phoneStartCalibration.name,
+    config
+  );
+  return alovaInstance.Request<ExtractResponded<Config, 'phoneStartCalibration', ComponentTypes.SettingsView>>({
+    ...mergedConfig,
+    url,
+    data,
+    method: 'POST'
+  });
+}
+
+interface phoneCompleteCalibrationExtraConfig {
+  pathParams: {
+    /**
+     * Provider
+     * ---
+     */
+
+    provider: 'ALIYUN' | 'MIAODAYUN';
+  };
+  data: ComponentTypes.CalibrationCompleteRequest;
+}
+/**
+ * ---
+ *
+ * [POST] Complete Calibration
+ *
+ * **path:** /api/phone-detection/settings/{provider}/calibration/complete
+ *
+ * ---
+ *
+ * **Path Parameters**
+ * ```ts
+ * type PathParameters = {
+ *   // [title] Provider
+ *   provider: "ALIYUN" | "MIAODAYUN"
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **RequestBody**
+ * ```ts
+ * type RequestBody = {
+ *   // [title] Configversion
+ *   configVersion: number
+ *   // [title] Idempotencykey
+ *   idempotencyKey: string
+ *   // [title] Reason
+ *   reason: string
+ *   // [title] Availablecount
+ *   availableCount: number
+ *   // [title] Checkedat
+ *   checkedAt: number
+ *   // [title] Evidence
+ *   evidence: string
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Response**
+ * ```ts
+ * type Response = {
+ *   // [title] Providers
+ *   // [items] start
+ *   // [title] ProviderSettingsView
+ *   // [items] end
+ *   providers: Array<{
+ *     // [title] Provider
+ *     provider: "ALIYUN" | "MIAODAYUN"
+ *     // [title] Enabled
+ *     enabled: boolean
+ *     // [title] Billingmode
+ *     billingMode: "AMOUNT" | "COUNT"
+ *     // [title] Unitcents
+ *     unitCents?: number | null
+ *     // [title] Limitcents
+ *     limitCents?: number | null
+ *     // [title] Tasklimitcents
+ *     taskLimitCents?: number | null
+ *     // [title] Tasklimitcount
+ *     taskLimitCount?: number | null
+ *     // [title] Qps
+ *     qps: number
+ *     // [title] Configversion
+ *     configVersion?: number | null
+ *     // [title] Configured
+ *     configured: boolean
+ *     // [title] Credentialsready
+ *     credentialsReady: boolean
+ *     // [title] Available
+ *     available: boolean
+ *     // [title] Providername
+ *     providerName: string
+ *     // [title] Interfacename
+ *     interfaceName: string
+ *     // [title] Providerstate
+ *     providerState: string
+ *     // [title] Safereason
+ *     safeReason: string
+ *     // [title] Blockers
+ *     // [items] start
+ *     // [items] end
+ *     blockers: string[]
+ *     // [title] Usedcents
+ *     usedCents: number | null
+ *     // [title] Availablecount
+ *     availableCount: number
+ *     // [title] Confirmedcount
+ *     confirmedCount: number
+ *     // [title] Reservedcount
+ *     reservedCount: number
+ *     // [title] Uncertaincount
+ *     uncertainCount: number
+ *     // [title] Countinitialized
+ *     countInitialized: boolean
+ *     // [title] Calibrating
+ *     calibrating: boolean
+ *     // [title] Interfaceverified
+ *     interfaceVerified: boolean
+ *     // [title] Lastverifiedat
+ *     lastVerifiedAt: number | null
+ *     // [title] Verifiedby
+ *     verifiedBy: number | null
+ *     // [title] Verificationnote
+ *     verificationNote: string
+ *     // [title] Lastcalibratedat
+ *     lastCalibratedAt: number | null
+ *     // [title] Lastcalibratedbalance
+ *     lastCalibratedBalance: number | null
+ *     // [title] Lastcalibratedby
+ *     lastCalibratedBy: number | null
+ *     // [title] Calibrationnote
+ *     calibrationNote: string
+ *     // [title] Transmission
+ *     transmission: string
+ *   }>
+ *   // [title] Retentiondays
+ *   retentionDays: number
+ * }
+ * ```
+ *
+ */
+export function phoneCompleteCalibration<
+  Config extends Alova2MethodConfig<ComponentTypes.SettingsView> & phoneCompleteCalibrationExtraConfig
+>(config: Config): Alova2Method<ExtractResponded<Config, 'phoneCompleteCalibration', ComponentTypes.SettingsView>> {
+  const { url, data, mergedConfig } = buildPayload(
+    '/api/phone-detection/settings/{provider}/calibration/complete',
+    phoneDetectionDefaultConfig,
+    phoneCompleteCalibration.name,
+    config
+  );
+  return alovaInstance.Request<ExtractResponded<Config, 'phoneCompleteCalibration', ComponentTypes.SettingsView>>({
+    ...mergedConfig,
+    url,
+    data,
+    method: 'POST'
+  });
+}
+
+interface phoneCancelCalibrationExtraConfig {
+  pathParams: {
+    /**
+     * Provider
+     * ---
+     */
+
+    provider: 'ALIYUN' | 'MIAODAYUN';
+  };
+  data: ComponentTypes.CalibrationRequest;
+}
+/**
+ * ---
+ *
+ * [POST] Cancel Calibration
+ *
+ * **path:** /api/phone-detection/settings/{provider}/calibration/cancel
+ *
+ * ---
+ *
+ * **Path Parameters**
+ * ```ts
+ * type PathParameters = {
+ *   // [title] Provider
+ *   provider: "ALIYUN" | "MIAODAYUN"
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **RequestBody**
+ * ```ts
+ * type RequestBody = {
+ *   // [title] Configversion
+ *   configVersion: number
+ *   // [title] Idempotencykey
+ *   idempotencyKey: string
+ *   // [title] Reason
+ *   reason: string
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Response**
+ * ```ts
+ * type Response = {
+ *   // [title] Providers
+ *   // [items] start
+ *   // [title] ProviderSettingsView
+ *   // [items] end
+ *   providers: Array<{
+ *     // [title] Provider
+ *     provider: "ALIYUN" | "MIAODAYUN"
+ *     // [title] Enabled
+ *     enabled: boolean
+ *     // [title] Billingmode
+ *     billingMode: "AMOUNT" | "COUNT"
+ *     // [title] Unitcents
+ *     unitCents?: number | null
+ *     // [title] Limitcents
+ *     limitCents?: number | null
+ *     // [title] Tasklimitcents
+ *     taskLimitCents?: number | null
+ *     // [title] Tasklimitcount
+ *     taskLimitCount?: number | null
+ *     // [title] Qps
+ *     qps: number
+ *     // [title] Configversion
+ *     configVersion?: number | null
+ *     // [title] Configured
+ *     configured: boolean
+ *     // [title] Credentialsready
+ *     credentialsReady: boolean
+ *     // [title] Available
+ *     available: boolean
+ *     // [title] Providername
+ *     providerName: string
+ *     // [title] Interfacename
+ *     interfaceName: string
+ *     // [title] Providerstate
+ *     providerState: string
+ *     // [title] Safereason
+ *     safeReason: string
+ *     // [title] Blockers
+ *     // [items] start
+ *     // [items] end
+ *     blockers: string[]
+ *     // [title] Usedcents
+ *     usedCents: number | null
+ *     // [title] Availablecount
+ *     availableCount: number
+ *     // [title] Confirmedcount
+ *     confirmedCount: number
+ *     // [title] Reservedcount
+ *     reservedCount: number
+ *     // [title] Uncertaincount
+ *     uncertainCount: number
+ *     // [title] Countinitialized
+ *     countInitialized: boolean
+ *     // [title] Calibrating
+ *     calibrating: boolean
+ *     // [title] Interfaceverified
+ *     interfaceVerified: boolean
+ *     // [title] Lastverifiedat
+ *     lastVerifiedAt: number | null
+ *     // [title] Verifiedby
+ *     verifiedBy: number | null
+ *     // [title] Verificationnote
+ *     verificationNote: string
+ *     // [title] Lastcalibratedat
+ *     lastCalibratedAt: number | null
+ *     // [title] Lastcalibratedbalance
+ *     lastCalibratedBalance: number | null
+ *     // [title] Lastcalibratedby
+ *     lastCalibratedBy: number | null
+ *     // [title] Calibrationnote
+ *     calibrationNote: string
+ *     // [title] Transmission
+ *     transmission: string
+ *   }>
+ *   // [title] Retentiondays
+ *   retentionDays: number
+ * }
+ * ```
+ *
+ */
+export function phoneCancelCalibration<
+  Config extends Alova2MethodConfig<ComponentTypes.SettingsView> & phoneCancelCalibrationExtraConfig
+>(config: Config): Alova2Method<ExtractResponded<Config, 'phoneCancelCalibration', ComponentTypes.SettingsView>> {
+  const { url, data, mergedConfig } = buildPayload(
+    '/api/phone-detection/settings/{provider}/calibration/cancel',
+    phoneDetectionDefaultConfig,
+    phoneCancelCalibration.name,
+    config
+  );
+  return alovaInstance.Request<ExtractResponded<Config, 'phoneCancelCalibration', ComponentTypes.SettingsView>>({
+    ...mergedConfig,
+    url,
+    data,
+    method: 'POST'
+  });
+}
+
+interface phoneCountLedgerExtraConfig {
+  pathParams: {
+    /**
+     * Provider
+     * ---
+     */
+
+    provider: 'ALIYUN' | 'MIAODAYUN';
+  };
+  params: {
+    /**
+     * Page
+     * ---
+     */
+
+    page?: number;
+    /**
+     * Pagesize
+     * ---
+     */
+
+    pageSize?: number;
+  };
+}
+/**
+ * ---
+ *
+ * [GET] Count Ledger
+ *
+ * **path:** /api/phone-detection/settings/{provider}/ledger
+ *
+ * ---
+ *
+ * **Path Parameters**
+ * ```ts
+ * type PathParameters = {
+ *   // [title] Provider
+ *   provider: "ALIYUN" | "MIAODAYUN"
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Query Parameters**
+ * ```ts
+ * type QueryParameters = {
+ *   // [title] Page
+ *   page?: number
+ *   // [title] Pagesize
+ *   pageSize?: number
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Response**
+ * ```ts
+ * type Response = {
+ *   // [title] Items
+ *   // [items] start
+ *   // [title] LedgerEntry
+ *   // [items] end
+ *   items: Array<{
+ *     // [title] Id
+ *     id: string
+ *     // [title] Provider
+ *     provider: string
+ *     // [title] Taskid
+ *     taskId: string
+ *     // [title] Attemptid
+ *     attemptId: string
+ *     // [title] Eventtype
+ *     eventType: string
+ *     // [title] Deltaavailable
+ *     deltaAvailable: number
+ *     // [title] Deltaconfirmed
+ *     deltaConfirmed: number
+ *     // [title] Deltareserved
+ *     deltaReserved: number
+ *     // [title] Deltauncertain
+ *     deltaUncertain: number
+ *     // [title] Availableafter
+ *     availableAfter: number
+ *     // [title] Confirmedafter
+ *     confirmedAfter: number
+ *     // [title] Reservedafter
+ *     reservedAfter: number
+ *     // [title] Uncertainafter
+ *     uncertainAfter: number
+ *     // [title] Actorid
+ *     actorId: number | null
+ *     // [title] Reason
+ *     reason: string
+ *     // [title] Evidence
+ *     evidence: string
+ *     // [title] Createdat
+ *     createdAt: number
+ *   }>
+ *   // [title] Total
+ *   total: number
+ * }
+ * ```
+ *
+ */
+export function phoneCountLedger<
+  Config extends Alova2MethodConfig<ComponentTypes.LedgerPage> & phoneCountLedgerExtraConfig
+>(config: Config): Alova2Method<ExtractResponded<Config, 'phoneCountLedger', ComponentTypes.LedgerPage>> {
+  const { url, data, mergedConfig } = buildPayload(
+    '/api/phone-detection/settings/{provider}/ledger',
+    phoneDetectionDefaultConfig,
+    phoneCountLedger.name,
+    config
+  );
+  return alovaInstance.Request<ExtractResponded<Config, 'phoneCountLedger', ComponentTypes.LedgerPage>>({
+    ...mergedConfig,
+    url,
+    data,
+    method: 'GET'
+  });
+}
+
+interface phoneSettleCountAttemptExtraConfig {
+  pathParams: {
+    /**
+     * Attempt Id
+     * ---
+     */
+
+    attempt_id: string;
+  };
+  data: ComponentTypes.ManualSettlementRequest;
+}
+/**
+ * ---
+ *
+ * [POST] Settle Count Attempt
+ *
+ * **path:** /api/phone-detection/settings/attempts/{attempt_id}/settle
+ *
+ * ---
+ *
+ * **Path Parameters**
+ * ```ts
+ * type PathParameters = {
+ *   // [title] Attempt Id
+ *   attempt_id: string
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **RequestBody**
+ * ```ts
+ * type RequestBody = {
+ *   // [title] Configversion
+ *   configVersion: number
+ *   // [title] Idempotencykey
+ *   idempotencyKey: string
+ *   // [title] Reason
+ *   reason: string
+ *   // [title] Consumed
+ *   consumed: boolean
+ *   // [title] Evidence
+ *   evidence: string
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Response**
+ * ```ts
+ * type Response = {
+ *   // [title] Providers
+ *   // [items] start
+ *   // [title] ProviderSettingsView
+ *   // [items] end
+ *   providers: Array<{
+ *     // [title] Provider
+ *     provider: "ALIYUN" | "MIAODAYUN"
+ *     // [title] Enabled
+ *     enabled: boolean
+ *     // [title] Billingmode
+ *     billingMode: "AMOUNT" | "COUNT"
+ *     // [title] Unitcents
+ *     unitCents?: number | null
+ *     // [title] Limitcents
+ *     limitCents?: number | null
+ *     // [title] Tasklimitcents
+ *     taskLimitCents?: number | null
+ *     // [title] Tasklimitcount
+ *     taskLimitCount?: number | null
+ *     // [title] Qps
+ *     qps: number
+ *     // [title] Configversion
+ *     configVersion?: number | null
+ *     // [title] Configured
+ *     configured: boolean
+ *     // [title] Credentialsready
+ *     credentialsReady: boolean
+ *     // [title] Available
+ *     available: boolean
+ *     // [title] Providername
+ *     providerName: string
+ *     // [title] Interfacename
+ *     interfaceName: string
+ *     // [title] Providerstate
+ *     providerState: string
+ *     // [title] Safereason
+ *     safeReason: string
+ *     // [title] Blockers
+ *     // [items] start
+ *     // [items] end
+ *     blockers: string[]
+ *     // [title] Usedcents
+ *     usedCents: number | null
+ *     // [title] Availablecount
+ *     availableCount: number
+ *     // [title] Confirmedcount
+ *     confirmedCount: number
+ *     // [title] Reservedcount
+ *     reservedCount: number
+ *     // [title] Uncertaincount
+ *     uncertainCount: number
+ *     // [title] Countinitialized
+ *     countInitialized: boolean
+ *     // [title] Calibrating
+ *     calibrating: boolean
+ *     // [title] Interfaceverified
+ *     interfaceVerified: boolean
+ *     // [title] Lastverifiedat
+ *     lastVerifiedAt: number | null
+ *     // [title] Verifiedby
+ *     verifiedBy: number | null
+ *     // [title] Verificationnote
+ *     verificationNote: string
+ *     // [title] Lastcalibratedat
+ *     lastCalibratedAt: number | null
+ *     // [title] Lastcalibratedbalance
+ *     lastCalibratedBalance: number | null
+ *     // [title] Lastcalibratedby
+ *     lastCalibratedBy: number | null
+ *     // [title] Calibrationnote
+ *     calibrationNote: string
+ *     // [title] Transmission
+ *     transmission: string
+ *   }>
+ *   // [title] Retentiondays
+ *   retentionDays: number
+ * }
+ * ```
+ *
+ */
+export function phoneSettleCountAttempt<
+  Config extends Alova2MethodConfig<ComponentTypes.SettingsView> & phoneSettleCountAttemptExtraConfig
+>(config: Config): Alova2Method<ExtractResponded<Config, 'phoneSettleCountAttempt', ComponentTypes.SettingsView>> {
+  const { url, data, mergedConfig } = buildPayload(
+    '/api/phone-detection/settings/attempts/{attempt_id}/settle',
+    phoneDetectionDefaultConfig,
+    phoneSettleCountAttempt.name,
+    config
+  );
+  return alovaInstance.Request<ExtractResponded<Config, 'phoneSettleCountAttempt', ComponentTypes.SettingsView>>({
+    ...mergedConfig,
+    url,
+    data,
+    method: 'POST'
   });
 }
 
@@ -347,15 +1282,27 @@ interface phoneHistoryExtraConfig {
  *       local?: Record<string, number>
  *       // [title] Finalcounts
  *       finalCounts?: Record<string, number>
+ *       // [title] Finalcountusage
+ *       finalCountUsage?: Record<string, number>
  *     }
  *     // [title] Counts
  *     counts: Record<string, number>
+ *     // [title] Billingmode
+ *     billingMode: "AMOUNT" | "COUNT"
  *     // [title] Unitcents
  *     unitCents: number
  *     // [title] Budgetcents
  *     budgetCents: number
  *     // [title] Usedcents
  *     usedCents: number
+ *     // [title] Tasklimitcount
+ *     taskLimitCount: number
+ *     // [title] Effectivetasklimitcount
+ *     effectiveTaskLimitCount: number
+ *     // [title] Configversionsnapshot
+ *     configVersionSnapshot: number
+ *     // [title] Countusage
+ *     countUsage: Record<string, number>
  *     // [title] Events
  *     // [items] start
  *     // [title] Event
@@ -511,15 +1458,27 @@ interface phoneUploadExtraConfig {
  *     local?: Record<string, number>
  *     // [title] Finalcounts
  *     finalCounts?: Record<string, number>
+ *     // [title] Finalcountusage
+ *     finalCountUsage?: Record<string, number>
  *   }
  *   // [title] Counts
  *   counts: Record<string, number>
+ *   // [title] Billingmode
+ *   billingMode: "AMOUNT" | "COUNT"
  *   // [title] Unitcents
  *   unitCents: number
  *   // [title] Budgetcents
  *   budgetCents: number
  *   // [title] Usedcents
  *   usedCents: number
+ *   // [title] Tasklimitcount
+ *   taskLimitCount: number
+ *   // [title] Effectivetasklimitcount
+ *   effectiveTaskLimitCount: number
+ *   // [title] Configversionsnapshot
+ *   configVersionSnapshot: number
+ *   // [title] Countusage
+ *   countUsage: Record<string, number>
  *   // [title] Events
  *   // [items] start
  *   // [title] Event
@@ -672,15 +1631,27 @@ interface phoneFromReportExtraConfig {
  *     local?: Record<string, number>
  *     // [title] Finalcounts
  *     finalCounts?: Record<string, number>
+ *     // [title] Finalcountusage
+ *     finalCountUsage?: Record<string, number>
  *   }
  *   // [title] Counts
  *   counts: Record<string, number>
+ *   // [title] Billingmode
+ *   billingMode: "AMOUNT" | "COUNT"
  *   // [title] Unitcents
  *   unitCents: number
  *   // [title] Budgetcents
  *   budgetCents: number
  *   // [title] Usedcents
  *   usedCents: number
+ *   // [title] Tasklimitcount
+ *   taskLimitCount: number
+ *   // [title] Effectivetasklimitcount
+ *   effectiveTaskLimitCount: number
+ *   // [title] Configversionsnapshot
+ *   configVersionSnapshot: number
+ *   // [title] Countusage
+ *   countUsage: Record<string, number>
  *   // [title] Events
  *   // [items] start
  *   // [title] Event
@@ -838,15 +1809,27 @@ interface phoneTaskExtraConfig {
  *     local?: Record<string, number>
  *     // [title] Finalcounts
  *     finalCounts?: Record<string, number>
+ *     // [title] Finalcountusage
+ *     finalCountUsage?: Record<string, number>
  *   }
  *   // [title] Counts
  *   counts: Record<string, number>
+ *   // [title] Billingmode
+ *   billingMode: "AMOUNT" | "COUNT"
  *   // [title] Unitcents
  *   unitCents: number
  *   // [title] Budgetcents
  *   budgetCents: number
  *   // [title] Usedcents
  *   usedCents: number
+ *   // [title] Tasklimitcount
+ *   taskLimitCount: number
+ *   // [title] Effectivetasklimitcount
+ *   effectiveTaskLimitCount: number
+ *   // [title] Configversionsnapshot
+ *   configVersionSnapshot: number
+ *   // [title] Countusage
+ *   countUsage: Record<string, number>
  *   // [title] Events
  *   // [items] start
  *   // [title] Event
@@ -1120,15 +2103,27 @@ interface phonePrecheckExtraConfig {
  *     local?: Record<string, number>
  *     // [title] Finalcounts
  *     finalCounts?: Record<string, number>
+ *     // [title] Finalcountusage
+ *     finalCountUsage?: Record<string, number>
  *   }
  *   // [title] Counts
  *   counts: Record<string, number>
+ *   // [title] Billingmode
+ *   billingMode: "AMOUNT" | "COUNT"
  *   // [title] Unitcents
  *   unitCents: number
  *   // [title] Budgetcents
  *   budgetCents: number
  *   // [title] Usedcents
  *   usedCents: number
+ *   // [title] Tasklimitcount
+ *   taskLimitCount: number
+ *   // [title] Effectivetasklimitcount
+ *   effectiveTaskLimitCount: number
+ *   // [title] Configversionsnapshot
+ *   configVersionSnapshot: number
+ *   // [title] Countusage
+ *   countUsage: Record<string, number>
  *   // [title] Events
  *   // [items] start
  *   // [title] Event
@@ -1223,6 +2218,12 @@ interface phoneActionExtraConfig {
  *   budgetCents?: number
  *   // [title] Provider
  *   provider?: "ALIYUN" | "MIAODAYUN" | null
+ *   // [title] Tasklimitcount
+ *   taskLimitCount?: number | null
+ *   // [title] Configversion
+ *   configVersion?: number | null
+ *   // [title] Idempotencykey
+ *   idempotencyKey?: string
  * }
  * ```
  *
@@ -1301,15 +2302,27 @@ interface phoneActionExtraConfig {
  *     local?: Record<string, number>
  *     // [title] Finalcounts
  *     finalCounts?: Record<string, number>
+ *     // [title] Finalcountusage
+ *     finalCountUsage?: Record<string, number>
  *   }
  *   // [title] Counts
  *   counts: Record<string, number>
+ *   // [title] Billingmode
+ *   billingMode: "AMOUNT" | "COUNT"
  *   // [title] Unitcents
  *   unitCents: number
  *   // [title] Budgetcents
  *   budgetCents: number
  *   // [title] Usedcents
  *   usedCents: number
+ *   // [title] Tasklimitcount
+ *   taskLimitCount: number
+ *   // [title] Effectivetasklimitcount
+ *   effectiveTaskLimitCount: number
+ *   // [title] Configversionsnapshot
+ *   configVersionSnapshot: number
+ *   // [title] Countusage
+ *   countUsage: Record<string, number>
  *   // [title] Events
  *   // [items] start
  *   // [title] Event
@@ -1735,15 +2748,27 @@ interface phoneCloneExtraConfig {
  *     local?: Record<string, number>
  *     // [title] Finalcounts
  *     finalCounts?: Record<string, number>
+ *     // [title] Finalcountusage
+ *     finalCountUsage?: Record<string, number>
  *   }
  *   // [title] Counts
  *   counts: Record<string, number>
+ *   // [title] Billingmode
+ *   billingMode: "AMOUNT" | "COUNT"
  *   // [title] Unitcents
  *   unitCents: number
  *   // [title] Budgetcents
  *   budgetCents: number
  *   // [title] Usedcents
  *   usedCents: number
+ *   // [title] Tasklimitcount
+ *   taskLimitCount: number
+ *   // [title] Effectivetasklimitcount
+ *   effectiveTaskLimitCount: number
+ *   // [title] Configversionsnapshot
+ *   configVersionSnapshot: number
+ *   // [title] Countusage
+ *   countUsage: Record<string, number>
  *   // [title] Events
  *   // [items] start
  *   // [title] Event

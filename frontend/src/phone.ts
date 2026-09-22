@@ -1,6 +1,6 @@
 import * as generated from './generated/services/phoneDetection';
-import type { ActionRequest, SelectRequest, Settings, TaskView } from './generated/components';
-export type { TaskView, RowView, SettingsView, ProviderSettingsView, ProviderSettings, SheetPreview, ActionRequest } from './generated/components';
+import type { ActionRequest, CalibrationCompleteRequest, CalibrationRequest, ManualSettlementRequest, SelectRequest, Settings, TaskView, VerificationRequest } from './generated/components';
+export type { TaskView, RowView, SettingsView, ProviderSettingsView, ProviderSettings, SheetPreview, ActionRequest, LedgerEntry } from './generated/components';
 export const labels: Record<string, string> = {
   NORMAL: '正常', NOT_EXIST: '空号', SHUTDOWN: '停机', POWER_OFF: '关机', SUSPECTED_POWER_OFF: '疑似关机',
   BUSY: '忙', SILENT: '沉默号', RISK: '风险号', SUSPECTED_EMPTY: '疑似空号', UNKNOWN: '未知', MISSING: '未填写', INCOMPLETE: '号码不完整', INVALID: '格式异常',
@@ -21,6 +21,12 @@ export function suggestedColumns(headers: string[]) {
 export const phoneApi = {
   settings: () => Promise.resolve(generated.phoneSettings({ cacheFor: 0 })),
   saveSettings: (data: Settings) => Promise.resolve(generated.phoneSaveSettings({ data })),
+  recordVerification: (provider: 'ALIYUN' | 'MIAODAYUN', data: VerificationRequest) => Promise.resolve(generated.phoneRecordVerification({ pathParams: { provider }, data })),
+  startCalibration: (provider: 'ALIYUN' | 'MIAODAYUN', data: CalibrationRequest) => Promise.resolve(generated.phoneStartCalibration({ pathParams: { provider }, data })),
+  completeCalibration: (provider: 'ALIYUN' | 'MIAODAYUN', data: CalibrationCompleteRequest) => Promise.resolve(generated.phoneCompleteCalibration({ pathParams: { provider }, data })),
+  cancelCalibration: (provider: 'ALIYUN' | 'MIAODAYUN', data: CalibrationRequest) => Promise.resolve(generated.phoneCancelCalibration({ pathParams: { provider }, data })),
+  ledger: (provider: 'ALIYUN' | 'MIAODAYUN', page = 1) => Promise.resolve(generated.phoneCountLedger({ pathParams: { provider }, params: { page, pageSize: 50 }, cacheFor: 0 })),
+  settleCountAttempt: (attemptId: string, data: ManualSettlementRequest) => Promise.resolve(generated.phoneSettleCountAttempt({ pathParams: { attempt_id: attemptId }, data })),
   history: (page: number, ownerId?: number, provider?: 'ALIYUN' | 'MIAODAYUN') => Promise.resolve(generated.phoneHistory({ params: { page, pageSize: 20, ownerId, provider }, cacheFor: 0 })),
   task: (id: string) => Promise.resolve(generated.phoneTask({ pathParams: { task_id: id }, cacheFor: 0 })),
   source: (id: string, sheet: string, headerRow: number) => Promise.resolve(generated.phoneSourcePreview({ pathParams: { task_id: id }, params: { sheet, headerRow }, cacheFor: 0 })),

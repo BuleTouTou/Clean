@@ -1,6 +1,6 @@
 # ECS 部署
 
-当前业务版本为 **v0.2.12**，发布目录为 `/srv/xiaoniu/beijing/clean/releases/v0.2.12-20260922-01`，清洗规则版本为 1.3.1。最新部署和验收见 [v0.2.12 发布记录](../specs/v0.2.12-multi-provider-phone-detection/deployment.md) 和 [验收记录](../specs/v0.2.12-multi-provider-phone-detection/verification.md)。当前生产存储为 OSS，保留既有生产 override；下文 MinIO 配置和 2026-09-15 记录仅为首次 ECS 发布历史，不可用于覆盖当前运行配置。
+当前业务版本为 **v0.2.13**，发布目录为 `/srv/xiaoniu/beijing/clean/releases/v0.2.13-20260922-01`，清洗规则版本为 1.3.1。最新部署和验收见 [v0.2.13 发布记录](../specs/v0.2.13-miaodayun-count-quota/deployment.md) 和 [验收记录](../specs/v0.2.13-miaodayun-count-quota/verification.md)。当前生产存储为 OSS，保留既有生产 override 及 v0.2.12 秒达云私有 env_file 覆盖链；秒达云 COUNT 未初始化且停用，生产门禁仍关闭。回退旧应用必须关闭全部号码 worker，保留 0005 和次数账本。下文 MinIO 配置和 2026-09-15 记录仅为首次 ECS 发布历史，不可用于覆盖当前运行配置。
 
 本次迁移复用衡拍 ECS 的共享 PostgreSQL / MinIO 和 `1panel-network`，全新初始化，不导入 CloudBase 用户、任务、报告和文件。域名为 `dataclean.cfang.com`。
 

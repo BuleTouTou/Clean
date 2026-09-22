@@ -20,6 +20,25 @@ class PhoneAccount(Base):
     provider_state: Mapped[str] = mapped_column(String(32), default='待验证')
 
 
+class PhoneProviderAccount(Base):
+    """Provider-scoped budget and throttle state; credentials stay in environment variables."""
+    __tablename__ = 'phone_provider_accounts'
+    provider: Mapped[str] = mapped_column(String(32), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    configured: Mapped[bool] = mapped_column(Boolean, default=False)
+    provider_state: Mapped[str] = mapped_column(String(32), default='未配置')
+    safe_reason: Mapped[str] = mapped_column(String(255), default='')
+    unit_cents: Mapped[int] = mapped_column(default=0)
+    limit_cents: Mapped[int] = mapped_column(default=0)
+    used_cents: Mapped[int] = mapped_column(default=0)
+    task_limit_cents: Mapped[int] = mapped_column(default=0)
+    qps: Mapped[int] = mapped_column(default=1)
+    next_call: Mapped[float] = mapped_column(Float, default=0)
+    last_verified_at: Mapped[float | None] = mapped_column(Float)
+    touch: Mapped[int] = mapped_column(default=0)
+    events: Mapped[list] = mapped_column(json_type, default=list)
+
+
 class PhoneTask(Base):
     __tablename__ = 'phone_tasks'
     __table_args__ = (UniqueConstraint('user_id', 'client_key'),)
@@ -29,6 +48,7 @@ class PhoneTask(Base):
     original_name: Mapped[str] = mapped_column(String(255))
     source_report_id: Mapped[int | None] = mapped_column(Integer)
     source_id: Mapped[str] = mapped_column(String(32), default='')
+    provider: Mapped[str] = mapped_column(String(32), default='ALIYUN', index=True)
     state: Mapped[str] = mapped_column(String(32), default='draft', index=True)
     sheet: Mapped[str] = mapped_column(String(255), default='')
     header_row: Mapped[int] = mapped_column(default=1)
@@ -92,6 +112,7 @@ class PhoneAttempt(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     task_id: Mapped[str] = mapped_column(ForeignKey('phone_tasks.id', ondelete='CASCADE'), index=True)
     number_id: Mapped[str] = mapped_column(ForeignKey('phone_numbers.id', ondelete='CASCADE'), index=True)
+    provider: Mapped[str] = mapped_column(String(32), default='ALIYUN', index=True)
     state: Mapped[str] = mapped_column(String(20), default='running')
     reserved_cents: Mapped[int] = mapped_column(Integer)
     code: Mapped[str] = mapped_column(String(120), default='')

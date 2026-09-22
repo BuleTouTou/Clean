@@ -1,5 +1,6 @@
 """Durable phone jobs. All claims and budget changes share one database row lock."""
 import hashlib
+import inspect
 import os
 import threading
 import time
@@ -11,8 +12,9 @@ from fastapi import HTTPException
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from .db import get_session_factory
-from .phone_models import PhoneAccount, PhoneTask, PhoneRow, PhoneNumber, PhoneOccurrence, PhoneAttempt, PhoneArtifact
-from .phone_provider import AliyunProvider, Outcome, STATUS_LABELS, configured
+from .phone_models import PhoneAccount, PhoneProviderAccount, PhoneTask, PhoneRow, PhoneNumber, PhoneOccurrence, PhoneAttempt, PhoneArtifact
+from .phone_provider import (Outcome, STATUS_LABELS, PROVIDERS, PROVIDER_NAMES, PROVIDER_INTERFACES,
+                             configured, production_ready, provider_client)
 from . import phone_tables as tables
 from .storage import get_storage
 
@@ -23,17 +25,56 @@ def uid():
 
 def initialize():
     with get_session_factory()() as session:
-        if session.get(PhoneAccount, 1) is None:
-            session.add(PhoneAccount(id=1))
-            try:
-                session.commit()
-            except IntegrityError:
-                session.rollback()
+        try:
+            with session.begin():
+                module = session.get(PhoneAccount, 1)
+                if module is None:
+                    module = PhoneAccount(id=1)
+                    session.add(module)
+                    session.flush()
+                if session.get(PhoneProviderAccount, 'ALIYUN') is None:
+                    session.add(PhoneProviderAccount(
+                        provider='ALIYUN', enabled=True, configured=module.configured,
+                        provider_state=module.provider_state, unit_cents=module.unit_cents,
+                        limit_cents=module.limit_cents, used_cents=module.used_cents,
+                        task_limit_cents=module.task_limit_cents, qps=module.qps, next_call=module.next_call,
+                    ))
+                if session.get(PhoneProviderAccount, 'MIAODAYUN') is None:
+                    session.add(PhoneProviderAccount(
+                        provider='MIAODAYUN', enabled=False, configured=False, provider_state='未配置',
+                        safe_reason='正式参数、白名单、计费与限流待确认', unit_cents=0,
+                        limit_cents=0, task_limit_cents=0, qps=1,
+                    ))
+        except IntegrityError:
+            session.rollback()
 
 
 def lock(session):
     session.execute(update(PhoneAccount).where(PhoneAccount.id == 1).values(touch=PhoneAccount.touch + 1))
     return session.get(PhoneAccount, 1, populate_existing=True)
+
+
+def lock_provider(session, provider):
+    if provider not in PROVIDERS:
+        raise ValueError('未知号码检测服务商')
+    session.execute(update(PhoneProviderAccount).where(PhoneProviderAccount.provider == provider).values(touch=PhoneProviderAccount.touch + 1))
+    account = session.get(PhoneProviderAccount, provider, populate_existing=True)
+    if account is None:
+        raise RuntimeError('号码检测服务商配置缺失，请先执行数据库迁移')
+    return account
+
+
+def credentials_ready(provider):
+    try:
+        return configured(provider)
+    except TypeError:  # Compatibility for injected test predicates from the v0.2.0 contract.
+        return configured()
+
+
+def provider_available(account):
+    externally_ready = account.provider == 'ALIYUN' or production_ready(account.provider)
+    healthy = account.provider_state not in {'暂不可用', '配置异常'}
+    return account.enabled and account.configured and credentials_ready(account.provider) and externally_ready and healthy
 
 
 def owned(session, task_id, user, include_expired=False):
@@ -91,7 +132,7 @@ def create(data, name, client_key, user, report_id=None):
                 raise HTTPException(409, '同一请求标识不能上传不同文件')
             return existing.id
         now = time.time()
-        task = PhoneTask(id=uid(), user_id=user.id, client_key=client_key, original_name=name,
+        task = PhoneTask(id=uid(), user_id=user.id, client_key=client_key, original_name=name, provider='ALIYUN',
                          source_report_id=report_id, created_at=now, updated_at=now,
                          expires_at=now + account.retention_days * 86400,
                          preview={'sheets': sheets, 'digest': digest})
@@ -102,14 +143,17 @@ def create(data, name, client_key, user, report_id=None):
         return task.id
 
 
-def configure_task(task_id, user, sheet, header, start, end, columns):
+def configure_task(task_id, user, sheet, header, start, end, columns, provider='ALIYUN'):
+    if provider not in PROVIDERS:
+        raise ValueError('未知号码检测服务商')
     with get_session_factory()() as session:
         task = owned(session, task_id, user)
         source = artifact_bytes(session.get(PhoneArtifact, task.source_id))
         name = task.original_name
     headers, rows, phones, local, end = tables.precheck(source, name, sheet, header, start, end, columns)
     with get_session_factory()() as session, session.begin():
-        account = lock(session)
+        lock(session)
+        account = lock_provider(session, provider)
         task = owned(session, task_id, user)
         if task.state not in {'draft', 'ready'}:
             raise HTTPException(409, '已启动的任务不能修改预检范围')
@@ -130,7 +174,7 @@ def configure_task(task_id, user, sheet, header, start, end, columns):
             for offset in range(0, len(values), 1000):
                 session.execute(table.__table__.insert(), values[offset:offset + 1000])
         task.sheet, task.header_row, task.start_row, task.end_row = sheet, header, start, end
-        task.columns, task.headers, task.state = sorted(columns), headers, 'ready'
+        task.columns, task.headers, task.state, task.provider = sorted(columns), headers, 'ready', provider
         task.unit_cents = account.unit_cents
         task.preview = {**task.preview, 'rows': len(rows), 'unique': len(phones), 'occurrences': len(occurrence_values),
                         'duplicates': len(occurrence_values) - sum(local.values()) - len(phones), 'local': local}
@@ -151,6 +195,7 @@ def task_view(session, task):
     artifacts = session.scalars(select(PhoneArtifact).where(PhoneArtifact.task_id == task.id, PhoneArtifact.kind == 'result').order_by(PhoneArtifact.created_at.desc())).all() if not task.expired else []
     return {'completedRows': completed_rows, 'startedAt': task.started_at, 'completedAt': task.completed_at,
             'artifacts': [{'id': a.id, 'name': a.name, 'downloadUrl': f'/api/phone-detection/{task.id}/artifacts/{a.id}'} for a in artifacts], 'billing': {**billing, 'retries': attempts - attempted_numbers}, 'id': task.id, 'name': task.original_name, 'state': task.state, 'reason': task.reason,
+            'provider': task.provider, 'providerName': PROVIDER_NAMES[task.provider],
             'sourceReportId': task.source_report_id, 'createdAt': task.created_at, 'expiresAt': task.expires_at,
             'expired': task.expired or task.expires_at <= time.time(), 'sheet': task.sheet,
             'headerRow': task.header_row, 'startRow': task.start_row, 'endRow': task.end_row,
@@ -164,13 +209,17 @@ def detail(task_id, user):
         return task_view(session, owned(session, task_id, user, True))
 
 
-def history(user, page, size, owner_id=None):
+def history(user, page, size, owner_id=None, provider=None):
     with get_session_factory()() as session:
         query = select(PhoneTask)
         if user.role != 'admin':
             query = query.where(PhoneTask.user_id == user.id)
         elif owner_id is not None:
             query = query.where(PhoneTask.user_id == owner_id)
+        if provider:
+            if provider not in PROVIDERS:
+                raise ValueError('未知号码检测服务商')
+            query = query.where(PhoneTask.provider == provider)
         total = session.scalar(select(func.count()).select_from(query.subquery()))
         tasks = session.scalars(query.order_by(PhoneTask.created_at.desc()).offset((page-1)*size).limit(size)).all()
         return {'items': [task_view(session, task) for task in tasks], 'total': total}
@@ -185,16 +234,17 @@ def settle(session, task):
     elif task.state == 'cancelling':
         task.state = 'cancelled'
     elif task.state in {'queued', 'running'} and not stat.get('PENDING'):
-        task.state = ('partial' if any(stat.get(k) for k in ('NORMAL','NOT_EXIST','SHUTDOWN','POWER_OFF','SUSPECTED_POWER_OFF','BUSY','UNKNOWN')) else 'failed') if stat.get('FAILED') else 'completed'
+        task.state = ('partial' if any(stat.get(k) for k in ('NORMAL','NOT_EXIST','SHUTDOWN','POWER_OFF','SUSPECTED_POWER_OFF','BUSY','SILENT','RISK','SUSPECTED_EMPTY','UNKNOWN')) else 'failed') if stat.get('FAILED') else 'completed'
     task.updated_at = time.time()
     if task.state in {'completed','partial','failed','cancelled'} and task.completed_at is None:
         task.completed_at = task.updated_at
 
 
-def action(task_id, user, action_name, budget=0):
+def action(task_id, user, action_name, budget=0, expected_provider=None):
     with get_session_factory()() as session, session.begin():
-        account = lock(session)
+        lock(session)
         task = owned(session, task_id, user)
+        account = lock_provider(session, task.provider)
         if action_name in {'start', 'resume', 'retry'}:
             allowed = {'start': {'ready'}, 'resume': {'paused'}, 'retry': {'partial', 'failed'}}[action_name]
             if task.state not in allowed:
@@ -204,10 +254,12 @@ def action(task_id, user, action_name, budget=0):
             stat = counts(session, task_id)
             count = stat.get('PENDING', 0) + (stat.get('FAILED', 0) if action_name == 'retry' else 0)
             if count:
-                if not account.configured or not configured():
-                    raise HTTPException(409, '管理员需先配置费用上限和阿里云凭据')
-                if action_name == 'start':
-                    task.unit_cents = account.unit_cents
+                if expected_provider is not None and expected_provider != task.provider:
+                    raise HTTPException(409, '服务商信息已变化，请刷新后重新确认')
+                if not provider_available(account):
+                    raise HTTPException(409, f'{PROVIDER_NAMES[task.provider]}尚不可用，请管理员检查凭据、费用、白名单及验证状态')
+                if action_name == 'start' and task.unit_cents != account.unit_cents:
+                    raise HTTPException(409, '服务商单价已变化，请重新预检并确认费用')
                 if budget < task.used_cents + count * task.unit_cents or budget > account.task_limit_cents:
                     raise ValueError('任务费用上限不足或超过管理员单任务上限')
                 if account.used_cents + count * task.unit_cents > account.limit_cents:
@@ -237,24 +289,59 @@ def action(task_id, user, action_name, budget=0):
         event(task, action_name, user.id)
 
 
+def provider_view(account):
+    credentials = credentials_ready(account.provider)
+    ready = production_ready(account.provider)
+    if not credentials:
+        state, reason = '未配置', '服务商凭据或正式 HTTPS 地址未配置'
+    elif account.provider == 'MIAODAYUN' and not ready:
+        state, reason = '待验证', '正式参数、IP 白名单、计费和限流完成核对后方可开放'
+    elif not account.enabled:
+        state, reason = '已停用', account.safe_reason or '管理员已停用'
+    elif not account.configured:
+        state, reason = '未配置', '费用、额度或限流尚未配置'
+    else:
+        state = '可用' if account.provider_state in {'已验证','可用'} or ready else account.provider_state
+        reason = '' if state == '可用' else account.safe_reason
+    return {'provider': account.provider, 'providerName': PROVIDER_NAMES[account.provider],
+            'interfaceName': PROVIDER_INTERFACES[account.provider], 'enabled': account.enabled,
+            'configured': account.configured, 'credentialsReady': credentials, 'available': provider_available(account),
+            'providerState': state, 'safeReason': reason, 'unitCents': account.unit_cents,
+            'limitCents': account.limit_cents, 'usedCents': account.used_cents,
+            'taskLimitCents': account.task_limit_cents, 'qps': account.qps,
+            'lastVerifiedAt': account.last_verified_at,
+            'transmission': 'SHA256 摘要' if account.provider == 'ALIYUN' else '去重后的明文号码'}
+
+
 def settings(user=None):
     with get_session_factory()() as session:
-        account = session.get(PhoneAccount, 1)
-        return {'configured': account.configured, 'credentialsReady': configured(), 'providerState': account.provider_state,
-                'unitCents': account.unit_cents, 'limitCents': account.limit_cents, 'usedCents': account.used_cents,
-                'taskLimitCents': account.task_limit_cents, 'qps': account.qps, 'retentionDays': account.retention_days}
+        module = session.get(PhoneAccount, 1)
+        accounts = [session.get(PhoneProviderAccount, provider) for provider in PROVIDERS]
+        return {'retentionDays': module.retention_days, 'providers': [provider_view(account) for account in accounts]}
 
 
 def save_settings(values, user):
     with get_session_factory()() as session, session.begin():
-        account = lock(session)
-        if values['limitCents'] < account.used_cents:
-            raise ValueError('账号费用上限不能低于已占用金额')
-        for field, value in values.items():
-            setattr(account, {'unitCents':'unit_cents', 'limitCents':'limit_cents', 'taskLimitCents':'task_limit_cents',
-                             'qps':'qps', 'retentionDays':'retention_days'}[field], value)
-        account.configured = True
-        account.events = (account.events + [{'time': time.time(), 'actor': user.id, 'action': '更新费用额度', 'values': values}])[-100:]
+        module = lock(session)
+        module.retention_days = values['retentionDays']
+        seen = set()
+        for item in values['providers']:
+            provider = item['provider']
+            if provider in seen or provider not in PROVIDERS:
+                raise ValueError('服务商配置重复或无效')
+            seen.add(provider)
+            account = lock_provider(session, provider)
+            if item['limitCents'] < account.used_cents:
+                raise ValueError(f'{PROVIDER_NAMES[provider]}累计额度不能低于已占用金额')
+            for field, value in item.items():
+                if field != 'provider':
+                    setattr(account, {'enabled':'enabled', 'unitCents':'unit_cents', 'limitCents':'limit_cents',
+                                     'taskLimitCents':'task_limit_cents', 'qps':'qps'}[field], value)
+            account.configured = item['unitCents'] > 0 and item['taskLimitCents'] > 0 and item['qps'] > 0
+            if account.enabled and account.provider_state in {'暂不可用', '配置异常'}:
+                account.provider_state, account.safe_reason = '待验证', ''
+            safe_values = {key: value for key, value in item.items() if key != 'provider'}
+            account.events = (account.events + [{'time': time.time(), 'actor': user.id, 'action': '更新服务商费用额度', 'values': safe_values}])[-100:]
 
 
 def row_results(session, task, page=None, size=50, status=''):
@@ -274,9 +361,13 @@ def row_results(session, task, page=None, size=50, status=''):
         query = query.where(PhoneOccurrence.row_id.in_(results)) if page else query.where(PhoneOccurrence.task_id == task.id)
         query = query.order_by(PhoneOccurrence.column_index, PhoneOccurrence.ordinal)
         for occurrence, number in session.execute(query):
+            attempt = session.get(PhoneAttempt, number.active_attempt) if number and number.active_attempt else None
             results[occurrence.row_id]['numbers'].append({'column': occurrence.column_index, 'ordinal': occurrence.ordinal,
                 'phone': occurrence.phone_masked, 'status': number.status if number else occurrence.local_status,
-                'reason': number.reason if number else '', 'detectedAt': number.detected_at if number else None})
+                'reason': number.reason if number else '', 'detectedAt': number.detected_at if number else None,
+                'provider': attempt.provider if attempt else task.provider,
+                'providerName': PROVIDER_NAMES[attempt.provider if attempt else task.provider],
+                'providerCode': attempt.code if attempt else ''})
     for row in results.values():
         row['label'] = tables.label_occurrences(task.headers, [(n['column'], n['ordinal'], n['status']) for n in row['numbers']])
     return {'items': list(results.values()), 'total': total}
@@ -304,8 +395,12 @@ def export(task_id, user, status=''):
             filled_numbers = [number for number in row['numbers'] if number['status'] != 'MISSING']
             if filled_numbers and all(number['status'] == 'NORMAL' for number in filled_numbers):
                 normal_rows.add(row['row'])
-        snapshot = {'任务ID': task.id, '检测接口': 'PhoneNumberStatusForPublic', '快照时间': time.strftime('%Y-%m-%d %H:%M:%S %z'),
-                    '任务状态': task.state, '正常房源行数': len(normal_rows), '异常及待复核房源行数': len(rows) - len(normal_rows), '金额口径': '已确认及可能计费请求，最终以阿里云账单为准',
+        billing_note = ('已确认及可能计费请求，最终以阿里云账单为准' if task.provider == 'ALIYUN'
+                        else '已确认及可能计费请求，最终以秒达云合同与账单核对为准')
+        snapshot = {'任务ID': task.id, '检测服务商': PROVIDER_NAMES[task.provider],
+                    '检测接口': PROVIDER_INTERFACES[task.provider], '快照时间': time.strftime('%Y-%m-%d %H:%M:%S %z'),
+                    '任务状态': task.state, '状态口径': '只有全部已填写号码均为正常的房源归入号码正常；其他状态进入号码异常待复核',
+                    '正常房源行数': len(normal_rows), '异常及待复核房源行数': len(rows) - len(normal_rows), '金额口径': billing_note,
                     '占用金额（分）': task.used_cents, '说明': '忽略未填写的电话；至少有一个已填写号码，且已填写号码全部正常的行归入号码正常，其余归入号码异常。电话全部未填写、未知、失败、未完成仅表示待复核，并非空号。分类仅含所选行；原表其余行未检测。只导出选中工作表；公式使用缓存值，无缓存时保留公式文本。状态仅代表检测时点。'}
         data = tables.write_result(source, task.original_name, task.sheet, task.header_row, {row['row']: row['label'] for row in rows}, snapshot, normal_rows)
         artifact = put_artifact(session, task, data, f'{Path(task.original_name).stem[:80]}_号码检测{"_未完成" if any(n["status"] in {"PENDING","RUNNING"} for row in rows for n in row["numbers"]) else ""}_{time.strftime("%Y%m%d_%H%M%S")}_{task.id[:8]}.xlsx', 'result', snapshot)
@@ -326,15 +421,17 @@ def clone(task_id, user, client_key):
     with get_session_factory()() as session:
         task = owned(session, task_id, user)
         data = artifact_bytes(session.get(PhoneArtifact, task.source_id))
-        name, report = task.original_name, task.source_report_id
-    return create(data, name, client_key, user, report)
+        name, report, provider = task.original_name, task.source_report_id, task.provider
+    task_id = create(data, name, client_key, user, report)
+    with get_session_factory()() as session, session.begin():
+        session.get(PhoneTask, task_id).provider = provider
+    return task_id
 
 
 def tick(provider=None, now=None):
-    provider = provider or AliyunProvider()
     now = time.time() if now is None else now
     with get_session_factory()() as session, session.begin():
-        account = lock(session)
+        lock(session)
         stale = session.scalars(select(PhoneNumber).where(PhoneNumber.status == 'RUNNING', PhoneNumber.lease_until < now)).all()
         for number in stale:
             number.status, number.reason = 'FAILED', '请求中断，结果未确认，可能已计费；请手动决定是否重试'
@@ -343,33 +440,52 @@ def tick(provider=None, now=None):
                 attempt.state, attempt.finished_at = 'uncertain', now
             session.flush()
             settle(session, session.get(PhoneTask, number.task_id))
-        task = session.scalar(select(PhoneTask).where(PhoneTask.state.in_(['queued', 'running']), PhoneTask.expires_at > now, PhoneTask.expired.is_(False)).order_by(PhoneTask.updated_at))
+        candidates = session.scalars(select(PhoneTask).where(
+            PhoneTask.state.in_(['queued', 'running']), PhoneTask.expires_at > now,
+            PhoneTask.expired.is_(False)).order_by(PhoneTask.updated_at)).all()
+        task = number = account = None
+        for candidate in candidates:
+            candidate_number = session.scalar(select(PhoneNumber).where(
+                PhoneNumber.task_id == candidate.id, PhoneNumber.status == 'PENDING',
+                PhoneNumber.available_at <= now).order_by(PhoneNumber.id).limit(1))
+            if not candidate_number:
+                settle(session, candidate)
+                continue
+            candidate_account = lock_provider(session, candidate.provider)
+            if not provider_available(candidate_account):
+                candidate.state, candidate.reason = 'pausing', f'{PROVIDER_NAMES[candidate.provider]}暂不可用，请管理员检查配置'
+                settle(session, candidate)
+                continue
+            if candidate_account.next_call > now:
+                continue
+            if (candidate_account.used_cents + candidate.unit_cents > candidate_account.limit_cents or
+                    candidate.used_cents + candidate.unit_cents > candidate.budget_cents):
+                candidate.state, candidate.reason = 'pausing', '费用额度不足或尚未配置，请管理员检查后恢复'
+                settle(session, candidate)
+                continue
+            task, number, account = candidate, candidate_number, candidate_account
+            break
         if not task:
-            return False
-        number = session.scalar(select(PhoneNumber).where(PhoneNumber.task_id == task.id, PhoneNumber.status == 'PENDING', PhoneNumber.available_at <= now).order_by(PhoneNumber.id).limit(1))
-        if not number:
-            settle(session, task)
-            return False
-        if account.next_call > now:
-            return False
-        if not account.configured or account.used_cents + task.unit_cents > account.limit_cents or task.used_cents + task.unit_cents > task.budget_cents:
-            task.state, task.reason = 'pausing', '费用额度不足或尚未配置，请管理员检查后恢复'
-            settle(session, task)
             return False
         account.next_call = now + 1 / account.qps
         account.used_cents += task.unit_cents
         task.used_cents += task.unit_cents
         task.state, task.updated_at = 'running', now
-        attempt = PhoneAttempt(id=uid(), task_id=task.id, number_id=number.id, reserved_cents=task.unit_cents, started_at=now)
+        attempt = PhoneAttempt(id=uid(), task_id=task.id, number_id=number.id, provider=task.provider,
+                               reserved_cents=task.unit_cents, started_at=now)
         session.add(attempt)
         number.status, number.active_attempt, number.lease_until = 'RUNNING', attempt.id, now + 120
-        phone, attempt_id, number_id, task_id = number.phone, attempt.id, number.id, task.id
+        phone, attempt_id, number_id, task_id, provider_name = number.phone, attempt.id, number.id, task.id, task.provider
     try:
-        outcome = provider.query(phone)
+        client = provider.get(provider_name) if isinstance(provider, dict) else provider
+        client = client or provider_client(provider_name)
+        parameters = inspect.signature(client.query).parameters
+        outcome = client.query(phone, attempt_id) if len(parameters) >= 2 else client.query(phone)
     except Exception:
         outcome = Outcome(reason='请求异常，结果未确认，可能已计费')
     with get_session_factory()() as session, session.begin():
-        account = lock(session)
+        lock(session)
+        account = lock_provider(session, provider_name)
         task, number, attempt = session.get(PhoneTask, task_id), session.get(PhoneNumber, number_id), session.get(PhoneAttempt, attempt_id)
         if not task or not number or task.expired:
             return True
@@ -390,9 +506,9 @@ def tick(provider=None, now=None):
             number.status, number.available_at = 'PENDING', time.time() + 2 ** number.throttle_retries
         if outcome.pause:
             task.state, task.reason = 'pausing', outcome.reason
-            account.provider_state = '配置异常'
-        elif outcome.code == 'OK':
-            account.provider_state = '已验证'
+            account.provider_state, account.safe_reason = '暂不可用', outcome.reason
+        elif outcome.status in STATUS_LABELS and outcome.status != 'FAILED':
+            account.provider_state, account.safe_reason, account.last_verified_at = '已验证', '', time.time()
         session.flush()
         settle(session, task)
     return True

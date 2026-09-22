@@ -411,12 +411,12 @@ uv run --project backend python backend/tests/test_real_data.py /path/to/source.
 
 这是预期行为。请在界面中完成楼盘、栋座或单元审核，或使用“仅导出无阻断异常数据”过滤异常记录。
 
-### 号码检测模块 v0.2.0
+### 号码检测模块 v0.2.12
 
-新增独立“号码检测”入口，支持上传房源表或引用历史清洗结果，预检业主电话、任务内去重、阿里云号码状态查询、暂停恢复、失败项重试、状态筛选及末列回填。普通用户只访问自己的任务，管理员配置累计费用上限；未配置额度不能开始外部查询。
+独立“号码检测”入口支持上传房源表或引用历史清洗结果、预检业主电话、任务内去重、阿里云或秒达云任务级选择、暂停恢复、失败项重试、状态筛选及末列回填。普通用户只访问自己的任务；两家服务商的启停、凭据状态、费用、额度、QPS 和调度互相隔离，未满足可用条件时只能本地预检。
 
-部署依赖和操作说明见 [号码检测运行说明](specs/v0.2.0-phone-number-detection/operations.md)，验收范围见 [v0.2.0 验收记录](specs/v0.2.0-phone-number-detection/acceptance.md)。后台默认启用调度；测试环境可设置 `PHONE_WORKER_ENABLED=false`。不确定请求保留预算且不会自动重发。
+基础运行说明见 [号码检测运行说明](specs/v0.2.0-phone-number-detection/operations.md)，多服务商边界、验证和发布要求见 [v0.2.12 规格](specs/v0.2.12-multi-provider-phone-detection/requirements.md) 与 [验证记录](specs/v0.2.12-multi-provider-phone-detection/verification.md)。后台默认启用调度；测试环境可设置 `PHONE_WORKER_ENABLED=false`。不确定请求保留预算且不会自动重发或切换服务商。
 
 号码检测统一输出一个 Excel：原房源表（末列“号码状态”）、“号码异常”、“号码正常”。忽略未填写的电话；至少有一个已填写号码，且已填写号码全部正常才进入正常表，其余进入异常及待复核表。页面筛选不改变导出范围。
 
-号码检测已作为应用 v0.2.5 上线，部署及使用条件见 [生产发布记录](specs/v0.2.0-phone-number-detection/deployment.md)。
+原阿里云号码检测的 v0.2.5 生产记录见 [历史发布记录](specs/v0.2.0-phone-number-detection/deployment.md)；v0.2.12 尚未执行生产迁移或切换，发布门禁见 [v0.2.12 发布与回退](specs/v0.2.12-multi-provider-phone-detection/deployment.md)。

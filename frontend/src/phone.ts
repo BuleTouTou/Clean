@@ -1,9 +1,9 @@
 import * as generated from './generated/services/phoneDetection';
 import type { ActionRequest, SelectRequest, Settings, TaskView } from './generated/components';
-export type { TaskView, RowView, SettingsView, SheetPreview, ActionRequest } from './generated/components';
+export type { TaskView, RowView, SettingsView, ProviderSettingsView, ProviderSettings, SheetPreview, ActionRequest } from './generated/components';
 export const labels: Record<string, string> = {
   NORMAL: '正常', NOT_EXIST: '空号', SHUTDOWN: '停机', POWER_OFF: '关机', SUSPECTED_POWER_OFF: '疑似关机',
-  BUSY: '忙', UNKNOWN: '未知', MISSING: '未填写', INCOMPLETE: '号码不完整', INVALID: '格式异常',
+  BUSY: '忙', SILENT: '沉默号', RISK: '风险号', SUSPECTED_EMPTY: '疑似空号', UNKNOWN: '未知', MISSING: '未填写', INCOMPLETE: '号码不完整', INVALID: '格式异常',
   UNSUPPORTED: '不支持检测', PENDING: '待检测', RUNNING: '检测中', FAILED: '检测失败',
 };
 export const states: Record<string, string> = { draft: '草稿', ready: '预检完成', queued: '排队中', running: '检测中',
@@ -21,7 +21,7 @@ export function suggestedColumns(headers: string[]) {
 export const phoneApi = {
   settings: () => Promise.resolve(generated.phoneSettings({ cacheFor: 0 })),
   saveSettings: (data: Settings) => Promise.resolve(generated.phoneSaveSettings({ data })),
-  history: (page: number, ownerId?: number) => Promise.resolve(generated.phoneHistory({ params: { page, pageSize: 20, ownerId }, cacheFor: 0 })),
+  history: (page: number, ownerId?: number, provider?: 'ALIYUN' | 'MIAODAYUN') => Promise.resolve(generated.phoneHistory({ params: { page, pageSize: 20, ownerId, provider }, cacheFor: 0 })),
   task: (id: string) => Promise.resolve(generated.phoneTask({ pathParams: { task_id: id }, cacheFor: 0 })),
   source: (id: string, sheet: string, headerRow: number) => Promise.resolve(generated.phoneSourcePreview({ pathParams: { task_id: id }, params: { sheet, headerRow }, cacheFor: 0 })),
   select: (id: string, data: SelectRequest) => Promise.resolve(generated.phonePrecheck({ pathParams: { task_id: id }, data })),

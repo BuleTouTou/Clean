@@ -5,7 +5,7 @@
 /* oxlint-disable */
 /* oxcformat-ignore */
 /**
- * 房源数据清洗工具 - version 0.1.1
+ * 房源数据清洗工具 - version 0.2.12
  *
  * 本地运行的北京房源数据清洗服务
  *
@@ -51,24 +51,46 @@ interface phoneSettingsExtraConfig {}
  * **Response**
  * ```ts
  * type Response = {
- *   // [title] Unitcents
- *   unitCents: number
- *   // [title] Limitcents
- *   limitCents: number
- *   // [title] Tasklimitcents
- *   taskLimitCents: number
- *   // [title] Qps
- *   qps: number
+ *   // [title] Providers
+ *   // [items] start
+ *   // [title] ProviderSettingsView
+ *   // [items] end
+ *   providers: Array<{
+ *     // [title] Provider
+ *     provider: "ALIYUN" | "MIAODAYUN"
+ *     // [title] Enabled
+ *     enabled: boolean
+ *     // [title] Unitcents
+ *     unitCents: number
+ *     // [title] Limitcents
+ *     limitCents: number
+ *     // [title] Tasklimitcents
+ *     taskLimitCents: number
+ *     // [title] Qps
+ *     qps: number
+ *     // [title] Configured
+ *     configured: boolean
+ *     // [title] Credentialsready
+ *     credentialsReady: boolean
+ *     // [title] Available
+ *     available: boolean
+ *     // [title] Providername
+ *     providerName: string
+ *     // [title] Interfacename
+ *     interfaceName: string
+ *     // [title] Providerstate
+ *     providerState: string
+ *     // [title] Safereason
+ *     safeReason: string
+ *     // [title] Usedcents
+ *     usedCents: number
+ *     // [title] Lastverifiedat
+ *     lastVerifiedAt: number | null
+ *     // [title] Transmission
+ *     transmission: string
+ *   }>
  *   // [title] Retentiondays
  *   retentionDays: number
- *   // [title] Configured
- *   configured: boolean
- *   // [title] Credentialsready
- *   credentialsReady: boolean
- *   // [title] Providerstate
- *   providerState: string
- *   // [title] Usedcents
- *   usedCents: number
  * }
  * ```
  *
@@ -105,14 +127,24 @@ interface phoneSaveSettingsExtraConfig {
  * **RequestBody**
  * ```ts
  * type RequestBody = {
- *   // [title] Unitcents
- *   unitCents: number
- *   // [title] Limitcents
- *   limitCents: number
- *   // [title] Tasklimitcents
- *   taskLimitCents: number
- *   // [title] Qps
- *   qps: number
+ *   // [title] Providers
+ *   // [items] start
+ *   // [title] ProviderSettings
+ *   // [items] end
+ *   providers: Array<{
+ *     // [title] Provider
+ *     provider: "ALIYUN" | "MIAODAYUN"
+ *     // [title] Enabled
+ *     enabled: boolean
+ *     // [title] Unitcents
+ *     unitCents: number
+ *     // [title] Limitcents
+ *     limitCents: number
+ *     // [title] Tasklimitcents
+ *     taskLimitCents: number
+ *     // [title] Qps
+ *     qps: number
+ *   }>
  *   // [title] Retentiondays
  *   retentionDays: number
  * }
@@ -123,24 +155,46 @@ interface phoneSaveSettingsExtraConfig {
  * **Response**
  * ```ts
  * type Response = {
- *   // [title] Unitcents
- *   unitCents: number
- *   // [title] Limitcents
- *   limitCents: number
- *   // [title] Tasklimitcents
- *   taskLimitCents: number
- *   // [title] Qps
- *   qps: number
+ *   // [title] Providers
+ *   // [items] start
+ *   // [title] ProviderSettingsView
+ *   // [items] end
+ *   providers: Array<{
+ *     // [title] Provider
+ *     provider: "ALIYUN" | "MIAODAYUN"
+ *     // [title] Enabled
+ *     enabled: boolean
+ *     // [title] Unitcents
+ *     unitCents: number
+ *     // [title] Limitcents
+ *     limitCents: number
+ *     // [title] Tasklimitcents
+ *     taskLimitCents: number
+ *     // [title] Qps
+ *     qps: number
+ *     // [title] Configured
+ *     configured: boolean
+ *     // [title] Credentialsready
+ *     credentialsReady: boolean
+ *     // [title] Available
+ *     available: boolean
+ *     // [title] Providername
+ *     providerName: string
+ *     // [title] Interfacename
+ *     interfaceName: string
+ *     // [title] Providerstate
+ *     providerState: string
+ *     // [title] Safereason
+ *     safeReason: string
+ *     // [title] Usedcents
+ *     usedCents: number
+ *     // [title] Lastverifiedat
+ *     lastVerifiedAt: number | null
+ *     // [title] Transmission
+ *     transmission: string
+ *   }>
  *   // [title] Retentiondays
  *   retentionDays: number
- *   // [title] Configured
- *   configured: boolean
- *   // [title] Credentialsready
- *   credentialsReady: boolean
- *   // [title] Providerstate
- *   providerState: string
- *   // [title] Usedcents
- *   usedCents: number
  * }
  * ```
  *
@@ -182,6 +236,12 @@ interface phoneHistoryExtraConfig {
      */
 
     ownerId?: number | null;
+    /**
+     * Provider
+     * ---
+     */
+
+    provider?: 'ALIYUN' | 'MIAODAYUN' | null;
   };
 }
 /**
@@ -202,6 +262,8 @@ interface phoneHistoryExtraConfig {
  *   pageSize?: number
  *   // [title] Ownerid
  *   ownerId?: number | null
+ *   // [title] Provider
+ *   provider?: "ALIYUN" | "MIAODAYUN" | null
  * }
  * ```
  *
@@ -223,6 +285,10 @@ interface phoneHistoryExtraConfig {
  *     state: string
  *     // [title] Reason
  *     reason: string
+ *     // [title] Provider
+ *     provider: "ALIYUN" | "MIAODAYUN"
+ *     // [title] Providername
+ *     providerName: string
  *     // [title] Sourcereportid
  *     sourceReportId: number | null
  *     // [title] Createdat
@@ -383,6 +449,10 @@ interface phoneUploadExtraConfig {
  *   state: string
  *   // [title] Reason
  *   reason: string
+ *   // [title] Provider
+ *   provider: "ALIYUN" | "MIAODAYUN"
+ *   // [title] Providername
+ *   providerName: string
  *   // [title] Sourcereportid
  *   sourceReportId: number | null
  *   // [title] Createdat
@@ -540,6 +610,10 @@ interface phoneFromReportExtraConfig {
  *   state: string
  *   // [title] Reason
  *   reason: string
+ *   // [title] Provider
+ *   provider: "ALIYUN" | "MIAODAYUN"
+ *   // [title] Providername
+ *   providerName: string
  *   // [title] Sourcereportid
  *   sourceReportId: number | null
  *   // [title] Createdat
@@ -702,6 +776,10 @@ interface phoneTaskExtraConfig {
  *   state: string
  *   // [title] Reason
  *   reason: string
+ *   // [title] Provider
+ *   provider: "ALIYUN" | "MIAODAYUN"
+ *   // [title] Providername
+ *   providerName: string
  *   // [title] Sourcereportid
  *   sourceReportId: number | null
  *   // [title] Createdat
@@ -950,6 +1028,8 @@ interface phonePrecheckExtraConfig {
  * **RequestBody**
  * ```ts
  * type RequestBody = {
+ *   // [title] Provider
+ *   provider: "ALIYUN" | "MIAODAYUN"
  *   // [title] Sheet
  *   sheet: string
  *   // [title] Headerrow
@@ -978,6 +1058,10 @@ interface phonePrecheckExtraConfig {
  *   state: string
  *   // [title] Reason
  *   reason: string
+ *   // [title] Provider
+ *   provider: "ALIYUN" | "MIAODAYUN"
+ *   // [title] Providername
+ *   providerName: string
  *   // [title] Sourcereportid
  *   sourceReportId: number | null
  *   // [title] Createdat
@@ -1137,6 +1221,8 @@ interface phoneActionExtraConfig {
  *   action: "start" | "pause" | "resume" | "cancel" | "retry"
  *   // [title] Budgetcents
  *   budgetCents?: number
+ *   // [title] Provider
+ *   provider?: "ALIYUN" | "MIAODAYUN" | null
  * }
  * ```
  *
@@ -1153,6 +1239,10 @@ interface phoneActionExtraConfig {
  *   state: string
  *   // [title] Reason
  *   reason: string
+ *   // [title] Provider
+ *   provider: "ALIYUN" | "MIAODAYUN"
+ *   // [title] Providername
+ *   providerName: string
  *   // [title] Sourcereportid
  *   sourceReportId: number | null
  *   // [title] Createdat
@@ -1369,6 +1459,12 @@ interface phoneRowsExtraConfig {
  *       reason: string
  *       // [title] Detectedat
  *       detectedAt: number | null
+ *       // [title] Provider
+ *       provider: "ALIYUN" | "MIAODAYUN"
+ *       // [title] Providername
+ *       providerName: string
+ *       // [title] Providercode
+ *       providerCode: string
  *     }>
  *     // [title] Label
  *     label: string
@@ -1577,6 +1673,10 @@ interface phoneCloneExtraConfig {
  *   state: string
  *   // [title] Reason
  *   reason: string
+ *   // [title] Provider
+ *   provider: "ALIYUN" | "MIAODAYUN"
+ *   // [title] Providername
+ *   providerName: string
  *   // [title] Sourcereportid
  *   sourceReportId: number | null
  *   // [title] Createdat

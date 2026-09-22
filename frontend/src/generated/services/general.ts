@@ -5,7 +5,7 @@
 /* oxlint-disable */
 /* oxcformat-ignore */
 /**
- * 房源数据清洗工具 - version 0.1.1
+ * 房源数据清洗工具 - version 0.2.12
  *
  * 本地运行的北京房源数据清洗服务
  *
@@ -727,6 +727,165 @@ export function saveMapping<Config extends Alova2MethodConfig<Record<string, any
   });
 }
 
+interface searchEstateDictionaryExtraConfig {
+  pathParams: {
+    /**
+     * Task Id
+     * ---
+     */
+
+    task_id: string;
+  };
+  params: {
+    /**
+     * Groupkey
+     * ---
+     */
+
+    groupKey: string;
+    /**
+     * Q
+     * ---
+     */
+
+    q: string;
+    /**
+     * Page
+     * ---
+     */
+
+    page?: number;
+    /**
+     * Pagesize
+     * ---
+     */
+
+    pageSize?: number;
+  };
+}
+/**
+ * ---
+ *
+ * [GET] Search Estate Dictionary
+ *
+ * **path:** /api/tasks/{task_id}/estate-dictionary
+ *
+ * ---
+ *
+ * **Path Parameters**
+ * ```ts
+ * type PathParameters = {
+ *   // [title] Task Id
+ *   task_id: string
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Query Parameters**
+ * ```ts
+ * type QueryParameters = {
+ *   // [title] Groupkey
+ *   groupKey: string
+ *   // [title] Q
+ *   q: string
+ *   // [title] Page
+ *   page?: number
+ *   // [title] Pagesize
+ *   pageSize?: number
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Response**
+ * ```ts
+ * type Response = Record<string, any>
+ * ```
+ *
+ */
+export function searchEstateDictionary<
+  Config extends Alova2MethodConfig<Record<string, any>> & searchEstateDictionaryExtraConfig
+>(config: Config): Alova2Method<ExtractResponded<Config, 'searchEstateDictionary', Record<string, any>>> {
+  const { url, data, mergedConfig } = buildPayload(
+    '/api/tasks/{task_id}/estate-dictionary',
+    generalDefaultConfig,
+    searchEstateDictionary.name,
+    config
+  );
+  return alovaInstance.Request<ExtractResponded<Config, 'searchEstateDictionary', Record<string, any>>>({
+    ...mergedConfig,
+    url,
+    data,
+    method: 'GET'
+  });
+}
+
+interface addEstateDictionaryCandidateExtraConfig {
+  pathParams: {
+    /**
+     * Task Id
+     * ---
+     */
+
+    task_id: string;
+  };
+  data: ComponentTypes.EstateCandidateRequest;
+}
+/**
+ * ---
+ *
+ * [POST] Add Estate Dictionary Candidate
+ *
+ * **path:** /api/tasks/{task_id}/estate-candidates
+ *
+ * ---
+ *
+ * **Path Parameters**
+ * ```ts
+ * type PathParameters = {
+ *   // [title] Task Id
+ *   task_id: string
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **RequestBody**
+ * ```ts
+ * type RequestBody = {
+ *   // [title] Groupkey
+ *   groupKey: string
+ *   // [title] Candidateid
+ *   candidateId: string
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Response**
+ * ```ts
+ * type Response = Record<string, any>
+ * ```
+ *
+ */
+export function addEstateDictionaryCandidate<
+  Config extends Alova2MethodConfig<Record<string, any>> & addEstateDictionaryCandidateExtraConfig
+>(config: Config): Alova2Method<ExtractResponded<Config, 'addEstateDictionaryCandidate', Record<string, any>>> {
+  const { url, data, mergedConfig } = buildPayload(
+    '/api/tasks/{task_id}/estate-candidates',
+    generalDefaultConfig,
+    addEstateDictionaryCandidate.name,
+    config
+  );
+  return alovaInstance.Request<ExtractResponded<Config, 'addEstateDictionaryCandidate', Record<string, any>>>({
+    ...mergedConfig,
+    url,
+    data,
+    method: 'POST'
+  });
+}
+
 interface reviewEstateExtraConfig {
   data: ComponentTypes.ReviewRequest;
 }
@@ -747,7 +906,7 @@ interface reviewEstateExtraConfig {
  *   // [title] Selected
  *   selected?: Record<string, string>
  *   // [title] Selectionmethods
- *   selectionMethods?: Record<string, "manual" | "batch-all" | "batch-compatible">
+ *   selectionMethods?: Record<string, "manual" | "batch-all" | "batch-compatible" | "batch-manual">
  *   // [title] Buildingselectionkinds
  *   buildingSelectionKinds?: Record<string, "dictionary" | "custom" | "unmatched">
  *   // [title] Entrustdate
@@ -797,7 +956,7 @@ interface reviewBuildingExtraConfig {
  *   // [title] Selected
  *   selected?: Record<string, string>
  *   // [title] Selectionmethods
- *   selectionMethods?: Record<string, "manual" | "batch-all" | "batch-compatible">
+ *   selectionMethods?: Record<string, "manual" | "batch-all" | "batch-compatible" | "batch-manual">
  *   // [title] Buildingselectionkinds
  *   buildingSelectionKinds?: Record<string, "dictionary" | "custom" | "unmatched">
  *   // [title] Entrustdate
@@ -852,7 +1011,7 @@ interface confirmBuildingExtraConfig {
  *   // [title] Selected
  *   selected?: Record<string, string>
  *   // [title] Selectionmethods
- *   selectionMethods?: Record<string, "manual" | "batch-all" | "batch-compatible">
+ *   selectionMethods?: Record<string, "manual" | "batch-all" | "batch-compatible" | "batch-manual">
  *   // [title] Buildingselectionkinds
  *   buildingSelectionKinds?: Record<string, "dictionary" | "custom" | "unmatched">
  *   // [title] Entrustdate

@@ -48,6 +48,8 @@ class TaskView(BaseModel):
     name: str
     state: str
     reason: str
+    provider: Literal['ALIYUN', 'MIAODAYUN']
+    providerName: str
     sourceReportId: int | None
     createdAt: float
     expiresAt: float
@@ -84,6 +86,9 @@ class NumberView(BaseModel):
     status: str
     reason: str
     detectedAt: float | None
+    provider: Literal['ALIYUN', 'MIAODAYUN']
+    providerName: str
+    providerCode: str
 
 
 class RowView(BaseModel):
@@ -98,22 +103,40 @@ class Results(BaseModel):
     total: int
 
 
-class Settings(BaseModel):
-    unitCents: int = Field(ge=1, le=10000)
+class ProviderSettings(BaseModel):
+    provider: Literal['ALIYUN', 'MIAODAYUN']
+    enabled: bool
+    unitCents: int = Field(ge=0, le=10000)
     limitCents: int = Field(ge=0, le=100000000)
-    taskLimitCents: int = Field(ge=1, le=10000000)
+    taskLimitCents: int = Field(ge=0, le=10000000)
     qps: int = Field(ge=1, le=300)
+
+
+class Settings(BaseModel):
+    providers: list[ProviderSettings] = Field(min_length=1, max_length=2)
     retentionDays: int = Field(ge=1, le=365)
 
 
-class SettingsView(Settings):
+class ProviderSettingsView(ProviderSettings):
     configured: bool
     credentialsReady: bool
+    available: bool
+    providerName: str
+    interfaceName: str
     providerState: str
+    safeReason: str
     usedCents: int
+    lastVerifiedAt: float | None
+    transmission: str
+
+
+class SettingsView(BaseModel):
+    providers: list[ProviderSettingsView]
+    retentionDays: int
 
 
 class SelectRequest(BaseModel):
+    provider: Literal['ALIYUN', 'MIAODAYUN']
     sheet: str = Field(min_length=1, max_length=255)
     headerRow: int = Field(ge=1, le=100)
     startRow: int = Field(ge=2, le=50100)
@@ -124,6 +147,7 @@ class SelectRequest(BaseModel):
 class ActionRequest(BaseModel):
     action: Literal['start', 'pause', 'resume', 'cancel', 'retry']
     budgetCents: int = Field(default=0, ge=0, le=10000000)
+    provider: Literal['ALIYUN', 'MIAODAYUN'] | None = None
 
 
 class SourceRequest(BaseModel):
@@ -164,8 +188,8 @@ def router(ready_user, admin_user):
         return safe(service.settings)
 
     @routes.get('', response_model=History, operation_id='phoneHistory')
-    def history(page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=50), ownerId: int | None = Query(None, ge=1), user: User = Depends(ready_user)):
-        return safe(service.history, user, page, pageSize, ownerId)
+    def history(page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=50), ownerId: int | None = Query(None, ge=1), provider: Literal['ALIYUN', 'MIAODAYUN'] | None = Query(None), user: User = Depends(ready_user)):
+        return safe(service.history, user, page, pageSize, ownerId, provider)
 
     @routes.post('', response_model=TaskView, operation_id='phoneUpload')
     def upload(file: UploadFile = File(...), clientKey: str = Form(...), user: User = Depends(ready_user)):
@@ -210,12 +234,16 @@ def router(ready_user, admin_user):
 
     @routes.post('/{task_id}/precheck', response_model=TaskView, operation_id='phonePrecheck')
     def precheck(task_id: str, body: SelectRequest, user: User = Depends(ready_user)):
-        safe(service.configure_task, task_id, user, body.sheet, body.headerRow, body.startRow, body.endRow, body.columns)
+        safe(service.configure_task, task_id, user, body.sheet, body.headerRow, body.startRow, body.endRow, body.columns, body.provider)
         return safe(service.detail, task_id, user)
 
     @routes.post('/{task_id}/action', response_model=TaskView, operation_id='phoneAction')
     def action(task_id: str, body: ActionRequest, user: User = Depends(ready_user)):
-        safe(service.action, task_id, user, body.action, body.budgetCents)
+        # Resolve ownership before validating the confirmation field so inaccessible tasks remain 404.
+        safe(service.detail, task_id, user)
+        if body.action in {'start', 'resume', 'retry'} and body.provider is None:
+            raise HTTPException(422, '开始、继续或重试必须明确确认任务服务商')
+        safe(service.action, task_id, user, body.action, body.budgetCents, body.provider)
         return safe(service.detail, task_id, user)
 
     @routes.get('/{task_id}/rows', response_model=Results, operation_id='phoneRows')

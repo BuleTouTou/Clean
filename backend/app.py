@@ -105,7 +105,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="房源数据清洗工具",
-    version="0.2.11",
+    version="0.2.12",
     description="本地运行的北京房源数据清洗服务",
     lifespan=lifespan,
 )

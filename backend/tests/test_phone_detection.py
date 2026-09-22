@@ -14,14 +14,14 @@ from backend.app import app
 from backend.auth import ensure_admin
 from backend.db import User, get_session_factory
 from backend import phone_service as svc, phone_tables as tables
-from backend.phone_models import PhoneAccount, PhoneTask, PhoneNumber, PhoneAttempt, PhoneArtifact, PhoneOccurrence, PhoneRow
-from backend.phone_provider import Outcome, parse_response
+from backend.phone_models import PhoneAccount, PhoneProviderAccount, PhoneTask, PhoneNumber, PhoneAttempt, PhoneArtifact, PhoneOccurrence, PhoneRow
+from backend.phone_provider import Outcome, parse_response, parse_miaodayun_response
 
 
 @pytest.fixture
 def user(monkeypatch):
     monkeypatch.setenv('PHONE_WORKER_ENABLED', 'false')
-    monkeypatch.setattr(svc, 'configured', lambda: True)
+    monkeypatch.setattr(svc, 'configured', lambda provider='ALIYUN': True)
     ensure_admin()
     svc.initialize()
     with get_session_factory()() as s, s.begin():
@@ -29,6 +29,15 @@ def user(monkeypatch):
             s.execute(delete(model))
         a = s.get(PhoneAccount, 1)
         a.used_cents, a.next_call, a.configured, a.unit_cents, a.limit_cents, a.task_limit_cents, a.qps = 0, 0, True, 5, 10000, 10000, 300
+        a.retention_days = 30
+        aliyun = s.get(PhoneProviderAccount, 'ALIYUN')
+        aliyun.enabled, aliyun.configured, aliyun.used_cents, aliyun.next_call = True, True, 0, 0
+        aliyun.unit_cents, aliyun.limit_cents, aliyun.task_limit_cents, aliyun.qps = 5, 10000, 10000, 300
+        aliyun.provider_state, aliyun.safe_reason = '待验证', ''
+        miao = s.get(PhoneProviderAccount, 'MIAODAYUN')
+        miao.enabled, miao.configured, miao.used_cents, miao.next_call = False, False, 0, 0
+        miao.unit_cents, miao.limit_cents, miao.task_limit_cents, miao.qps = 0, 0, 0, 1
+        miao.provider_state, miao.safe_reason = '未配置', '正式参数、白名单、计费与限流待确认'
         u = s.scalar(select(User).where(User.username == 'admin'))
     return u
 
@@ -67,7 +76,7 @@ def drain(provider, count=10):
     for _ in range(count):
         # 明确推进模拟时间，不能依赖测试机器恰好慢于账户 QPS 间隔。
         with get_session_factory()() as session:
-            now = max(now, session.get(PhoneAccount, 1).next_call)
+            now = max(now, *(session.get(PhoneProviderAccount, name).next_call for name in ('ALIYUN','MIAODAYUN')))
         svc.tick(provider, now=now)
         now += 1
 
@@ -126,15 +135,17 @@ def test_tokens(value, expected):
 
 
 def test_idempotency_ownership_and_local_only(user, monkeypatch):
-    task_id=ready(user,key='same')
-    assert svc.create(file_bytes(),'房源.xlsx','same',user)==task_id
+    payload = file_bytes()
+    task_id=svc.create(payload,'房源.xlsx','same',user)
+    svc.configure_task(task_id,user,'出售',1,2,5,[3,2])
+    assert svc.create(payload,'房源.xlsx','same',user)==task_id
     other=SimpleNamespace(id=user.id+100,role='user')
     for fn,args in [(svc.detail,(task_id,other)),(svc.results,(task_id,other,1,50,'')),(svc.export,(task_id,other)),(svc.action,(task_id,other,'start',100))]:
         with pytest.raises(HTTPException) as exc: fn(*args)
         assert exc.value.status_code==404
     with pytest.raises(HTTPException): svc.create(file_bytes([['a','b'],['a','x']]),'房源.xlsx','same',user)
     task_id=ready(user,[['房源','业主电话'],['A','138****0001']])
-    monkeypatch.setattr(svc,'configured',lambda:False)
+    monkeypatch.setattr(svc,'configured',lambda provider='ALIYUN':False)
     svc.action(task_id,user,'start',0)
     assert svc.detail(task_id,user)['state']=='completed'
     assert svc.detail(task_id,user)['usedCents']==0
@@ -184,7 +195,7 @@ def test_concurrent_workers_single_claim_and_account_budget(user):
         list(pool.map(lambda _:svc.tick(fake,now=time.time()+10),range(4)))
     assert fake.calls==['13800000001']
     assert svc.detail(task_id,user)['usedCents']==5
-    with get_session_factory()() as s, s.begin(): s.get(PhoneAccount,1).limit_cents=5
+    with get_session_factory()() as s, s.begin(): s.get(PhoneProviderAccount,'ALIYUN').limit_cents=5
     task2=ready(user,[['房源','业主电话'],['B','13800000002']])
     with pytest.raises(HTTPException):svc.action(task2,user,'start',5)
     assert len(fake.calls)==1
@@ -195,7 +206,7 @@ def test_stale_lease_never_auto_replays(user):
     with get_session_factory()() as s, s.begin():
         n=s.scalar(select(PhoneNumber).where(PhoneNumber.task_id==task_id));n.status='RUNNING';n.lease_until=time.time()-1;n.active_attempt=svc.uid()
         s.add(PhoneAttempt(id=n.active_attempt,task_id=task_id,number_id=n.id,reserved_cents=5,started_at=time.time()-130))
-        s.get(PhoneTask,task_id).used_cents=5;s.get(PhoneAccount,1).used_cents=5
+        s.get(PhoneTask,task_id).used_cents=5;s.get(PhoneProviderAccount,'ALIYUN').used_cents=5
     fake=Fake();svc.tick(fake)
     assert fake.calls==[]
     view=svc.detail(task_id,user)
@@ -224,6 +235,137 @@ def test_provider_contract_is_conservative():
     assert parse_response({'Code':'RequestFrequencyLimit'}).throttle is False
 
 
+@pytest.mark.parametrize('remote,expected', [
+    (0, 'NOT_EXIST'), (1, 'NORMAL'), (2, 'SILENT'), (3, 'RISK'), (4, 'SUSPECTED_EMPTY'), (5, 'UNKNOWN'),
+])
+def test_miaodayun_status_contract(remote, expected):
+    result = parse_miaodayun_response({'code': 0, 'data': [{'phone': '13800000001', 'status': remote}]}, '13800000001')
+    assert result.status == expected and result.charge == 'billed'
+
+
+@pytest.mark.parametrize('body', [
+    {'code': 0, 'data': []},
+    {'code': 0, 'data': [{'phone': '13800000002', 'status': 1}]},
+    {'code': 0, 'data': [{'phone': '13800000001', 'status': 6}]},
+    {'code': 0, 'data': [{'phone': '13800000001', 'status': True}]},
+    {'code': 1, 'data': [{'phone': '13800000001', 'status': 1}]},
+])
+def test_miaodayun_invalid_responses_fail_closed(body):
+    result = parse_miaodayun_response(body, '13800000001')
+    assert result.status == 'FAILED' and result.charge == 'uncertain'
+    assert '13800000001' not in str(result)
+
+
+def test_provider_selection_freezes_after_start_and_export_is_dynamic(user, monkeypatch):
+    monkeypatch.setattr(svc, 'production_ready', lambda provider: provider == 'MIAODAYUN')
+    with get_session_factory()() as session, session.begin():
+        account = session.get(PhoneProviderAccount, 'MIAODAYUN')
+        account.enabled, account.configured = True, True
+        account.unit_cents, account.limit_cents, account.task_limit_cents, account.qps = 7, 1000, 1000, 20
+    task_id = svc.create(file_bytes([['房源','业主电话'],['A','13800000001']]), '房源.xlsx', svc.uid(), user)
+    svc.configure_task(task_id, user, '出售', 1, 2, 2, [2], 'MIAODAYUN')
+    assert svc.detail(task_id, user)['providerName'] == '秒达云'
+    svc.action(task_id, user, 'start', 7, 'MIAODAYUN')
+    with pytest.raises(HTTPException, match='不能修改预检范围'):
+        svc.configure_task(task_id, user, '出售', 1, 2, 2, [2], 'ALIYUN')
+    drain(Fake({'13800000001': Outcome('SILENT', '0', charge='billed')}))
+    artifact = svc.export(task_id, user)
+    with get_session_factory()() as session:
+        snapshot = session.get(PhoneArtifact, artifact['id']).snapshot
+        assert snapshot['检测服务商'] == '秒达云'
+        assert snapshot['检测接口'] == 'POST /api/open/blank/check'
+        assert '阿里云' not in snapshot['金额口径']
+
+
+def test_provider_throttles_and_budgets_are_independent(user, monkeypatch):
+    monkeypatch.setattr(svc, 'production_ready', lambda provider: provider == 'MIAODAYUN')
+    with get_session_factory()() as session, session.begin():
+        aliyun = session.get(PhoneProviderAccount, 'ALIYUN')
+        miao = session.get(PhoneProviderAccount, 'MIAODAYUN')
+        miao.enabled, miao.configured = True, True
+        miao.unit_cents, miao.limit_cents, miao.task_limit_cents, miao.qps = 7, 7, 100, 10
+        aliyun.next_call = time.time() + 100
+    aliyun_task = ready(user, [['房源','业主电话'],['A','13800000001']])
+    svc.action(aliyun_task, user, 'start', 5, 'ALIYUN')
+    miao_task = svc.create(file_bytes([['房源','业主电话'],['B','13800000002']]), '秒达.xlsx', svc.uid(), user)
+    svc.configure_task(miao_task, user, '出售', 1, 2, 2, [2], 'MIAODAYUN')
+    svc.action(miao_task, user, 'start', 7, 'MIAODAYUN')
+    miao = Fake()
+    assert svc.tick({'ALIYUN': Fake(), 'MIAODAYUN': miao}, now=time.time() + 10)
+    assert miao.calls == ['13800000002']
+    with get_session_factory()() as session:
+        assert session.get(PhoneProviderAccount, 'MIAODAYUN').used_cents == 7
+        assert session.get(PhoneProviderAccount, 'ALIYUN').used_cents == 0
+
+
+def test_settings_api_is_provider_scoped_and_never_returns_secrets(user, monkeypatch):
+    monkeypatch.setenv('MIAODAYUN_APP_ID', 'private-app-id')
+    monkeypatch.setenv('MIAODAYUN_APP_KEY', 'private-app-key')
+    monkeypatch.setenv('MIAODAYUN_BASE_URL', 'https://provider.invalid')
+    monkeypatch.delenv('MIAODAYUN_PRODUCTION_READY', raising=False)
+    with TestClient(app) as client:
+        client.post('/api/auth/login', json={'username':'admin','password':'test-admin-password'})
+        view = client.get('/api/phone-detection/settings')
+        assert view.status_code == 200
+        payload = view.json()
+        assert [item['provider'] for item in payload['providers']] == ['ALIYUN','MIAODAYUN']
+        miao = payload['providers'][1]
+        assert not miao['available'] and miao['providerState'] == '待验证'
+        assert 'private-app' not in str(payload)
+        saved = client.put('/api/phone-detection/settings', json={'retentionDays':45, 'providers':[
+            {'provider':'ALIYUN','enabled':True,'unitCents':5,'limitCents':10000,'taskLimitCents':10000,'qps':5},
+            {'provider':'MIAODAYUN','enabled':True,'unitCents':7,'limitCents':7000,'taskLimitCents':700,'qps':10},
+        ]})
+        assert saved.status_code == 200, saved.text
+        assert saved.json()['retentionDays'] == 45
+        assert not saved.json()['providers'][1]['available']
+
+
+def test_http_requires_explicit_provider_and_blocks_unverified_miaodayun(user, monkeypatch):
+    monkeypatch.setattr(svc, 'configured', lambda provider='ALIYUN': True)
+    monkeypatch.setattr(svc, 'production_ready', lambda provider: False)
+    with get_session_factory()() as session, session.begin():
+        account = session.get(PhoneProviderAccount, 'MIAODAYUN')
+        account.enabled, account.configured = True, True
+        account.unit_cents, account.limit_cents, account.task_limit_cents, account.qps = 7, 1000, 1000, 10
+    with TestClient(app) as client:
+        client.post('/api/auth/login', json={'username':'admin','password':'test-admin-password'})
+        uploaded = client.post('/api/phone-detection', files={'file':('房源.xlsx',file_bytes())}, data={'clientKey':svc.uid()})
+        task_id = uploaded.json()['id']
+        base = {'sheet':'出售','headerRow':1,'startRow':2,'endRow':5,'columns':[2,3]}
+        assert client.post(f'/api/phone-detection/{task_id}/precheck', json=base).status_code == 422
+        checked = client.post(f'/api/phone-detection/{task_id}/precheck', json={**base, 'provider':'MIAODAYUN'})
+        assert checked.status_code == 200 and checked.json()['provider'] == 'MIAODAYUN'
+        assert client.post(f'/api/phone-detection/{task_id}/action', json={'action':'start','budgetCents':14}).status_code == 422
+        blocked = client.post(f'/api/phone-detection/{task_id}/action', json={'action':'start','budgetCents':14,'provider':'MIAODAYUN'})
+        assert blocked.status_code == 409 and '尚不可用' in blocked.json()['error']
+
+
+def test_miaodayun_request_is_single_https_call_without_hidden_retry(monkeypatch):
+    import json
+    from backend.phone_provider import MiaodayunProvider
+    for key, value in {'MIAODAYUN_APP_ID':'app-test','MIAODAYUN_APP_KEY':'key-test',
+                       'MIAODAYUN_BASE_URL':'https://provider.invalid','MIAODAYUN_TIMEOUT_SECONDS':'9'}.items():
+        monkeypatch.setenv(key, value)
+    observed = []
+    class Response:
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *_): return False
+        def read(self, _limit): return b'{"code":0,"data":[{"phone":"13800000001","status":1}]}'
+    class Opener:
+        def open(self, request, timeout):
+            observed.append((request, timeout))
+            return Response()
+    monkeypatch.setattr('urllib.request.build_opener', lambda *_: Opener())
+    result = MiaodayunProvider().query('13800000001', 'attempt-safe-id')
+    assert result.status == 'NORMAL' and len(observed) == 1
+    request, timeout = observed[0]
+    assert request.full_url == 'https://provider.invalid/api/open/blank/check' and timeout == 9
+    assert request.headers['X-request-id'] == 'attempt-safe-id'
+    assert json.loads(request.data) == {'appId':'app-test','signature':'key-test','phoneList':['13800000001']}
+
+
 def test_expiry_removes_personal_data_and_files(user):
     task_id=ready(user)
     artifact=svc.export(task_id,user)
@@ -245,10 +387,10 @@ def test_http_flow_and_validation(user):
         uploaded=client.post('/api/phone-detection',files={'file':('房源.xlsx',file_bytes())},data={'clientKey':svc.uid()})
         assert uploaded.status_code==200,uploaded.text
         task_id=uploaded.json()['id']
-        checked=client.post(f'/api/phone-detection/{task_id}/precheck',json={'sheet':'出售','headerRow':1,'startRow':2,'endRow':5,'columns':[2,3]})
+        checked=client.post(f'/api/phone-detection/{task_id}/precheck',json={'provider':'ALIYUN','sheet':'出售','headerRow':1,'startRow':2,'endRow':5,'columns':[2,3]})
         assert checked.status_code==200,checked.text
         assert client.post(f'/api/phone-detection/{task_id}/action',json={'action':'start','budgetCents':-1}).status_code==422
-        assert client.post(f'/api/phone-detection/{task_id}/action',json={'action':'start','budgetCents':10}).status_code==200
+        assert client.post(f'/api/phone-detection/{task_id}/action',json={'action':'start','budgetCents':10,'provider':'ALIYUN'}).status_code==200
         drain(Fake())
         export=client.post(f'/api/phone-detection/{task_id}/export',json={})
         assert export.status_code==200
@@ -283,7 +425,7 @@ def test_report_source_uses_private_output_not_missing_local_file(user, monkeypa
         response=client.post('/api/phone-detection/from-report',json={'reportId':report_id,'clientKey':svc.uid()})
         assert response.status_code==200,response.text
         view=response.json();assert view['sourceReportId']==report_id
-        checked=client.post(f'/api/phone-detection/{view["id"]}/precheck',json={'sheet':'出售','headerRow':1,'startRow':2,'endRow':2,'columns':[2]})
+        checked=client.post(f'/api/phone-detection/{view["id"]}/precheck',json={'provider':'ALIYUN','sheet':'出售','headerRow':1,'startRow':2,'endRow':2,'columns':[2]})
         assert checked.status_code==200
         assert checked.json()['preview']['rows']==1
         assert checked.json()['preview']['unique']==1
@@ -367,20 +509,20 @@ def test_private_artifact_cleanup_only_deletes_module_copies(user, monkeypatch):
 
 def test_global_budget_is_reserved_atomically_across_tasks(user):
     ids=[ready(user,[['房源','业主电话'],['A',phone]]) for phone in ('13800000001','13800000002')]
-    with get_session_factory()() as s,s.begin():s.get(PhoneAccount,1).limit_cents=5
+    with get_session_factory()() as s,s.begin():s.get(PhoneProviderAccount,'ALIYUN').limit_cents=5
     for task_id in ids:svc.action(task_id,user,'start',5)
     fake=Fake()
     with ThreadPoolExecutor(2) as pool:list(pool.map(lambda _:svc.tick(fake,now=time.time()+10),range(2)))
     drain(fake)
     assert len(fake.calls)==1
     assert sorted(svc.detail(id_,user)['state'] for id_ in ids)==['completed','paused']
-    with get_session_factory()() as s:assert s.get(PhoneAccount,1).used_cents==5
+    with get_session_factory()() as s:assert s.get(PhoneProviderAccount,'ALIYUN').used_cents==5
 
 
 def test_rate_limit_is_shared_and_selected_columns_only(user):
     task_id=ready(user,[['房源','业主电话','经纪人电话'],['A','13800000001','13900000000'],['B','13800000002','13900000000']])
     svc.action(task_id,user,'start',10)
-    with get_session_factory()() as s,s.begin():s.get(PhoneAccount,1).qps=5
+    with get_session_factory()() as s,s.begin():s.get(PhoneProviderAccount,'ALIYUN').qps=5
     fake=Fake();now=time.time()+10
     assert svc.tick(fake,now=now)
     assert not svc.tick(fake,now=now+.1)
@@ -443,7 +585,7 @@ def test_three_sheet_export_partitions_complete_rows_and_keeps_order(user):
     ('MISSING', 'MISSING', False),
     *[('NORMAL', status, False) for status in (
         'NOT_EXIST', 'SHUTDOWN', 'POWER_OFF', 'SUSPECTED_POWER_OFF', 'BUSY',
-        'UNKNOWN', 'FAILED', 'PENDING', 'RUNNING', 'INVALID', 'INCOMPLETE', 'UNSUPPORTED',
+        'SILENT', 'RISK', 'SUSPECTED_EMPTY', 'UNKNOWN', 'FAILED', 'PENDING', 'RUNNING', 'INVALID', 'INCOMPLETE', 'UNSUPPORTED',
     )],
 ])
 def test_export_ignores_only_missing_phones(user, first, second, expected_normal):

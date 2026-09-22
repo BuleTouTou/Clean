@@ -5,7 +5,7 @@
 /* oxlint-disable */
 /* oxcformat-ignore */
 /**
- * 房源数据清洗工具 - version 0.1.1
+ * 房源数据清洗工具 - version 0.2.12
  *
  * 本地运行的北京房源数据清洗服务
  *
@@ -31,6 +31,12 @@ export interface ActionRequest {
    */
 
   budgetCents?: number;
+  /**
+   * Provider
+   * ---
+   */
+
+  provider?: 'ALIYUN' | 'MIAODAYUN' | null;
 }
 export interface ArtifactView {
   /**
@@ -129,6 +135,20 @@ export interface CreateUserRequest {
    */
 
   initialPassword: string;
+}
+export interface EstateCandidateRequest {
+  /**
+   * Groupkey
+   * ---
+   */
+
+  groupKey: string;
+  /**
+   * Candidateid
+   * ---
+   */
+
+  candidateId: string;
 }
 export interface Event {
   /**
@@ -229,6 +249,24 @@ export interface NumberView {
    */
 
   detectedAt: number | null;
+  /**
+   * Provider
+   * ---
+   */
+
+  provider: 'ALIYUN' | 'MIAODAYUN';
+  /**
+   * Providername
+   * ---
+   */
+
+  providerName: string;
+  /**
+   * Providercode
+   * ---
+   */
+
+  providerCode: string;
 }
 export interface Preview {
   /**
@@ -273,6 +311,142 @@ export interface Preview {
    */
 
   finalCounts?: Record<string, number>;
+}
+export interface ProviderSettings {
+  /**
+   * Provider
+   * ---
+   */
+
+  provider: 'ALIYUN' | 'MIAODAYUN';
+  /**
+   * Enabled
+   * ---
+   */
+
+  enabled: boolean;
+  /**
+   * Unitcents
+   * ---
+   */
+
+  unitCents: number;
+  /**
+   * Limitcents
+   * ---
+   */
+
+  limitCents: number;
+  /**
+   * Tasklimitcents
+   * ---
+   */
+
+  taskLimitCents: number;
+  /**
+   * Qps
+   * ---
+   */
+
+  qps: number;
+}
+export interface ProviderSettingsView {
+  /**
+   * Provider
+   * ---
+   */
+
+  provider: 'ALIYUN' | 'MIAODAYUN';
+  /**
+   * Enabled
+   * ---
+   */
+
+  enabled: boolean;
+  /**
+   * Unitcents
+   * ---
+   */
+
+  unitCents: number;
+  /**
+   * Limitcents
+   * ---
+   */
+
+  limitCents: number;
+  /**
+   * Tasklimitcents
+   * ---
+   */
+
+  taskLimitCents: number;
+  /**
+   * Qps
+   * ---
+   */
+
+  qps: number;
+  /**
+   * Configured
+   * ---
+   */
+
+  configured: boolean;
+  /**
+   * Credentialsready
+   * ---
+   */
+
+  credentialsReady: boolean;
+  /**
+   * Available
+   * ---
+   */
+
+  available: boolean;
+  /**
+   * Providername
+   * ---
+   */
+
+  providerName: string;
+  /**
+   * Interfacename
+   * ---
+   */
+
+  interfaceName: string;
+  /**
+   * Providerstate
+   * ---
+   */
+
+  providerState: string;
+  /**
+   * Safereason
+   * ---
+   */
+
+  safeReason: string;
+  /**
+   * Usedcents
+   * ---
+   */
+
+  usedCents: number;
+  /**
+   * Lastverifiedat
+   * ---
+   */
+
+  lastVerifiedAt: number | null;
+  /**
+   * Transmission
+   * ---
+   */
+
+  transmission: string;
 }
 export interface ResetPasswordRequest {
   /**
@@ -362,6 +536,12 @@ export interface RowView {
 }
 export interface SelectRequest {
   /**
+   * Provider
+   * ---
+   */
+
+  provider: 'ALIYUN' | 'MIAODAYUN';
+  /**
    * Sheet
    * ---
    */
@@ -394,29 +574,11 @@ export interface SelectRequest {
 }
 export interface Settings {
   /**
-   * Unitcents
+   * Providers
    * ---
    */
 
-  unitCents: number;
-  /**
-   * Limitcents
-   * ---
-   */
-
-  limitCents: number;
-  /**
-   * Tasklimitcents
-   * ---
-   */
-
-  taskLimitCents: number;
-  /**
-   * Qps
-   * ---
-   */
-
-  qps: number;
+  providers: ProviderSettings[];
   /**
    * Retentiondays
    * ---
@@ -426,59 +588,17 @@ export interface Settings {
 }
 export interface SettingsView {
   /**
-   * Unitcents
+   * Providers
    * ---
    */
 
-  unitCents: number;
-  /**
-   * Limitcents
-   * ---
-   */
-
-  limitCents: number;
-  /**
-   * Tasklimitcents
-   * ---
-   */
-
-  taskLimitCents: number;
-  /**
-   * Qps
-   * ---
-   */
-
-  qps: number;
+  providers: ProviderSettingsView[];
   /**
    * Retentiondays
    * ---
    */
 
   retentionDays: number;
-  /**
-   * Configured
-   * ---
-   */
-
-  configured: boolean;
-  /**
-   * Credentialsready
-   * ---
-   */
-
-  credentialsReady: boolean;
-  /**
-   * Providerstate
-   * ---
-   */
-
-  providerState: string;
-  /**
-   * Usedcents
-   * ---
-   */
-
-  usedCents: number;
 }
 export interface SheetPreview {
   /**
@@ -579,6 +699,18 @@ export interface TaskView {
    */
 
   reason: string;
+  /**
+   * Provider
+   * ---
+   */
+
+  provider: 'ALIYUN' | 'MIAODAYUN';
+  /**
+   * Providername
+   * ---
+   */
+
+  providerName: string;
   /**
    * Sourcereportid
    * ---

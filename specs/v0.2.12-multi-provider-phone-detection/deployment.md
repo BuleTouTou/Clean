@@ -27,3 +27,11 @@
 - 已执行 `0004_phone_providers`，旧账本迁移一致；秒达云禁用且生产就绪开关为 false。
 - 旧镜像和 v0.2.11 发布目录保留。应用回退使用旧发布目录的 `release.override.json`，只重建 app、不降级数据库；回退前须确认无秒达云活动任务。
 - 发布脚本及失败后的续执行脚本保存在发布目录 `deploy.py`、`finish.py`，属于一次性记录，不可重复执行（备份文件采用独占创建，且迁移后队列可能变化）。
+
+## 2026-09-22 秒达云私有配置
+
+- 用户确认正式 API 域名为 `https://api.mdydx.cn`，检测路径为 `/api/open/blank/check`。生产 ECS 已完成 TLS 证书与连通性校验，未发送检测请求。
+- 经用户确认后，凭据保存于发布目录 `miaodayun.env`（0600），不进入 Git；在上述 Compose 文件后追加 `miaodayun.override.json`，仅为 app 增加私有 env_file。后续重建 app 时必须保留此覆盖文件，否则该凭据配置不会加载。
+- 用户确认后已重建 app；重建前活动号码任务和在途 attempt 均为 0。已逐项核对除秒达云环境变量外的 Compose 和运行环境未发生变化，OSS 和阿里云账本保留。
+- 当前 `credentialsReady=true`、状态为“待验证”，`enabled=false`、`available=false`、`MIAODAYUN_PRODUCTION_READY=false`；未设置付费额度，未发起真实检测。
+- 正式 HTTPS health、匿名 401、管理员设置接口及登出通过；本地临时密钥文件已删除，生产私有配置保留。若需撤销此次配置，使用追加该覆盖文件前的同版本 Compose 组合重建 app（重启前仍须确认影响）。

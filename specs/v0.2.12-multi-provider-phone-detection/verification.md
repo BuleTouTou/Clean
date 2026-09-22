@@ -4,7 +4,7 @@
 
 - 后端全量测试 `177 passed, 2 skipped`；号码检测专项覆盖秒达云六状态、异常响应 fail-closed、服务商冻结、独立额度/限流、动态导出快照及原阿里云全流程回归。
 - 前端 `7 passed`，类型检查和生产构建通过。
-- PostgreSQL Alembic 离线 SQL 可生成至 `0004_multi_provider_phone_detection`；另以 v0.2.11 形态的临时 SQLite 表执行在线升级，确认历史阿里云账本原值复制、旧任务/attempt 回填 `ALIYUN`、秒达云禁用且账本为 0。
+- PostgreSQL Alembic 离线 SQL 可生成至 `0004_phone_providers`；另以 v0.2.11 形态的临时 SQLite 表执行在线升级，确认历史阿里云账本原值复制、旧任务/attempt 回填 `ALIYUN`、秒达云禁用且账本为 0。
 - OpenAPI 与前端调用代码已按 v0.2.12 重新生成。
 
 ## 未声称完成

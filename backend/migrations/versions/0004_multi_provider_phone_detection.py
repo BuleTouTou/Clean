@@ -4,7 +4,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
 
-revision = '0004_multi_provider_phone_detection'
+revision = '0004_phone_providers'
 down_revision = '0003_phone_detection'
 branch_labels = None
 depends_on = None

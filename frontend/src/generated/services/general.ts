@@ -5,7 +5,7 @@
 /* oxlint-disable */
 /* oxcformat-ignore */
 /**
- * 房源数据清洗工具 - version 0.2.13
+ * 房源数据清洗工具 - version 0.2.14
  *
  * 本地运行的北京房源数据清洗服务
  *
@@ -686,6 +686,14 @@ export function selectSheet<Config extends Alova2MethodConfig<Record<string, any
 }
 
 interface saveMappingExtraConfig {
+  params: {
+    /**
+     * Background
+     * ---
+     */
+
+    background?: boolean;
+  };
   data: ComponentTypes.MappingRequest;
 }
 /**
@@ -694,6 +702,16 @@ interface saveMappingExtraConfig {
  * [POST] Mapping
  *
  * **path:** /api/mapping
+ *
+ * ---
+ *
+ * **Query Parameters**
+ * ```ts
+ * type QueryParameters = {
+ *   // [title] Background
+ *   background?: boolean
+ * }
+ * ```
  *
  * ---
  *
@@ -724,6 +742,76 @@ export function saveMapping<Config extends Alova2MethodConfig<Record<string, any
     url,
     data,
     method: 'POST'
+  });
+}
+
+interface getMappingStatusExtraConfig {
+  pathParams: {
+    /**
+     * Task Id
+     * ---
+     */
+
+    task_id: string;
+  };
+  params: {
+    /**
+     * Restore
+     * ---
+     */
+
+    restore?: boolean;
+  };
+}
+/**
+ * ---
+ *
+ * [GET] Mapping Status
+ *
+ * **path:** /api/tasks/{task_id}/mapping
+ *
+ * ---
+ *
+ * **Path Parameters**
+ * ```ts
+ * type PathParameters = {
+ *   // [title] Task Id
+ *   task_id: string
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Query Parameters**
+ * ```ts
+ * type QueryParameters = {
+ *   // [title] Restore
+ *   restore?: boolean
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Response**
+ * ```ts
+ * type Response = Record<string, any>
+ * ```
+ *
+ */
+export function getMappingStatus<Config extends Alova2MethodConfig<Record<string, any>> & getMappingStatusExtraConfig>(
+  config: Config
+): Alova2Method<ExtractResponded<Config, 'getMappingStatus', Record<string, any>>> {
+  const { url, data, mergedConfig } = buildPayload(
+    '/api/tasks/{task_id}/mapping',
+    generalDefaultConfig,
+    getMappingStatus.name,
+    config
+  );
+  return alovaInstance.Request<ExtractResponded<Config, 'getMappingStatus', Record<string, any>>>({
+    ...mergedConfig,
+    url,
+    data,
+    method: 'GET'
   });
 }
 

@@ -32,7 +32,7 @@ from .auth import (
 )
 from .db import User, get_report, list_reports
 from .storage import get_storage
-from . import upload_jobs
+from . import mapping_jobs, upload_jobs
 
 
 class TaskRequest(BaseModel):
@@ -105,7 +105,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="房源数据清洗工具",
-    version="0.2.13",
+    version="0.2.14",
     description="本地运行的北京房源数据清洗服务",
     lifespan=lifespan,
 )
@@ -114,6 +114,8 @@ app = FastAPI(
 def fail(exc: Exception) -> None:
     if isinstance(exc, HTTPException):
         raise exc
+    if isinstance(exc, mapping_jobs.MappingJobError):
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
@@ -340,8 +342,6 @@ async def upload(request: Request, user: User = Depends(ready_user)) -> dict[str
     try:
         task_id = request.headers.get("X-Task-Id", "")
         task = owned_task(task_id, user)
-        if task.get("upload_status", {}).get("state") in {"receiving", "queued", "processing"}:
-            raise HTTPException(status_code=409, detail="当前文件正在接收或识别，请等待完成")
         name = Path(unquote(request.headers.get("X-Filename", "source.xlsx"))).name
         ext = Path(name).suffix.lower()
         if ext not in (".csv", ".xls", ".xlsx"):
@@ -350,12 +350,14 @@ async def upload(request: Request, user: User = Depends(ready_user)) -> dict[str
         content_length = request.headers.get("content-length")
         if content_length and int(content_length) > max_size:
             raise HTTPException(status_code=413, detail="文件超过 100 MiB，请拆分后上传")
-        if not upload_jobs.slots.acquire(blocking=False):
-            raise HTTPException(status_code=429, detail="文件识别队列已满，请稍后重试")
-        reserved = True
-        task["upload_status"] = {"state": "receiving", "stage": "正在接收文件"}
-        for key in ("path", "source_path", "sheets", "source_artifact", "sheet", "header_row", "headers", "rows", "source_key", "sheet_result", "mapping", "estate_auto", "estate_reviews", "estate_review_groups", "building_reviews", "last_export"):
-            task.pop(key, None)
+        with mapping_jobs.input_change(task):
+            if not upload_jobs.slots.acquire(blocking=False):
+                raise HTTPException(status_code=429, detail="文件识别队列已满，请稍后重试")
+            reserved = True
+            mapping_jobs.invalidate(task)
+            task["upload_status"] = {"state": "receiving", "stage": "正在接收文件"}
+            for key in ("path", "source_path", "sheets", "source_artifact", "sheet", "header_row", "headers", "rows", "source_key", "sheet_result"):
+                task.pop(key, None)
         # Keep the original filename on disk while isolating each task in its
         # own directory to avoid collisions between uploads with the same name.
         task_upload_dir = legacy.UPLOADS / task_id
@@ -408,35 +410,50 @@ def upload_status(task_id: str, user: User = Depends(ready_user)) -> dict[str, A
 def select_sheet(body: SheetRequest, user: User = Depends(ready_user)) -> dict[str, Any]:
     try:
         task = owned_task(body.taskId, user)
-        if task.get("sheet") == body.sheet and task.get("header_row") == body.headerRow and "sheet_result" in task:
-            return task["sheet_result"]
-        if "path" not in task or not Path(task["path"]).is_file():
-            raise ValueError("原始文件已清理，请返回上传步骤重新上传后选择工作表")
-        headers, rows = legacy.read_table(task["path"], body.sheet, body.headerRow)
-        source_key = legacy.hashlib.sha256("|".join(map(legacy.norm, headers)).encode()).hexdigest()
-        targets = legacy.template_info(task["kind"])["headers"]
-        result = {"headers": headers, "rows": len(rows), "suggestions": legacy.mapping_suggestions(headers, targets, rows, source_key), "targets": targets}
-        task.update({"sheet": body.sheet, "header_row": body.headerRow, "headers": headers, "rows": rows, "source_key": source_key})
-        for key in ("mapping", "estate_auto", "estate_reviews", "estate_review_groups", "building_reviews", "last_export"):
-            task.pop(key, None)
-        task["sheet_result"] = result
-        return result
+        with mapping_jobs.input_change(task):
+            if task.get("sheet") == body.sheet and task.get("header_row") == body.headerRow and "sheet_result" in task:
+                return task["sheet_result"]
+            if "path" not in task or not Path(task["path"]).is_file():
+                raise ValueError("原始文件已清理，请返回上传步骤重新上传后选择工作表")
+            headers, rows = legacy.read_table(task["path"], body.sheet, body.headerRow)
+            source_key = legacy.hashlib.sha256("|".join(map(legacy.norm, headers)).encode()).hexdigest()
+            targets = legacy.template_info(task["kind"])["headers"]
+            result = {"headers": headers, "rows": len(rows), "suggestions": legacy.mapping_suggestions(headers, targets, rows, source_key), "targets": targets}
+            mapping_jobs.invalidate(task)
+            task.update({"sheet": body.sheet, "header_row": body.headerRow, "headers": headers, "rows": rows, "source_key": source_key, "sheet_result": result})
+            return result
     except Exception as exc:
         fail(exc)
 
 
-@app.post("/api/mapping", operation_id="saveMapping")
-def mapping(body: MappingRequest, user: User = Depends(ready_user)) -> dict[str, Any]:
+@app.post("/api/mapping", operation_id="saveMapping", response_model=dict[str, Any])
+def mapping(body: MappingRequest, background: bool = False, user: User = Depends(ready_user)) -> dict[str, Any] | JSONResponse:
     try:
         task = owned_task(body.taskId, user)
-        if task.get("mapping") == body.mapping and "estate_review_groups" in task:
-            return {"reviews": task["estate_review_groups"], "errors": task.get("mapping_errors", []), "autoCount": len(task.get("estate_auto", {}))}
-        for key in ("estate_auto", "estate_reviews", "estate_review_groups", "building_reviews", "last_export"):
-            task.pop(key, None)
-        task["mapping"] = body.mapping
-        reviews, errors = legacy.estate_review(task)
-        task["mapping_errors"] = errors
-        return {"reviews": reviews, "errors": errors, "autoCount": len(task.get("estate_auto", {}))}
+        future = mapping_jobs.submit(task, body.mapping)
+        if background:
+            result = mapping_jobs.status(task)
+            return JSONResponse(status_code=202 if result["state"] in mapping_jobs.PENDING else 200, content=result)
+        return future.result()
+    except Exception as exc:
+        fail(exc)
+
+
+@app.get("/api/tasks/{task_id}/mapping", operation_id="getMappingStatus")
+def mapping_status(task_id: str, restore: bool = False, user: User = Depends(ready_user)) -> dict[str, Any]:
+    try:
+        task = owned_task(task_id, user)
+        with mapping_jobs.lock:
+            result = mapping_jobs.status(task)
+            if restore:
+                result["workflow"] = {
+                    "kind": task["kind"], "entrustDate": task["entrust_date"],
+                    "originalName": task.get("original_name", ""), "sheets": task.get("sheets", []),
+                    "sheet": task.get("sheet", ""), "headerRow": task.get("header_row", 1),
+                    "sheetResult": task.get("sheet_result"), "mapping": task.get("mapping", {}),
+                    "sourceAvailable": bool(task.get("path") and Path(task["path"]).is_file()),
+                }
+            return result
     except Exception as exc:
         fail(exc)
 
@@ -444,7 +461,9 @@ def mapping(body: MappingRequest, user: User = Depends(ready_user)) -> dict[str,
 @app.get("/api/tasks/{task_id}/estate-dictionary", operation_id="searchEstateDictionary")
 def search_estate_dictionary(task_id: str, groupKey: str, q: str = Query(min_length=1, max_length=100), page: int = Query(default=1, ge=1), pageSize: int = Query(default=20, ge=1, le=50), user: User = Depends(ready_user)) -> dict[str, Any]:
     try:
-        return legacy.search_estate_dictionary(owned_task(task_id,user),groupKey,q,page,pageSize)
+        task = owned_task(task_id, user)
+        with mapping_jobs.result_operation(task):
+            return legacy.search_estate_dictionary(task, groupKey, q, page, pageSize)
     except Exception as exc:
         fail(exc)
 
@@ -453,8 +472,9 @@ def search_estate_dictionary(task_id: str, groupKey: str, q: str = Query(min_len
 def add_estate_dictionary_candidate(task_id: str, body: EstateCandidateRequest, user: User = Depends(ready_user)) -> dict[str, Any]:
     try:
         task=owned_task(task_id,user)
-        with legacy.LOCK:
-            return {"group":legacy.add_estate_dictionary_candidate(task,body.groupKey,body.candidateId)}
+        with mapping_jobs.result_operation(task):
+            with legacy.LOCK:
+                return {"group":legacy.add_estate_dictionary_candidate(task,body.groupKey,body.candidateId)}
     except Exception as exc:
         fail(exc)
 
@@ -463,10 +483,11 @@ def add_estate_dictionary_candidate(task_id: str, body: EstateCandidateRequest, 
 def review(body: ReviewRequest, user: User = Depends(ready_user)) -> dict[str, bool]:
     try:
         task = owned_task(body.taskId, user)
-        legacy.apply_estate_selections(task, body.selected, body.selectionMethods)
-        task["entrust_date"] = body.entrustDate or task["entrust_date"]
-        legacy.save_rules(task)
-        return {"ok": True}
+        with mapping_jobs.result_operation(task):
+            legacy.apply_estate_selections(task, body.selected, body.selectionMethods)
+            task["entrust_date"] = body.entrustDate or task["entrust_date"]
+            legacy.save_rules(task)
+            return {"ok": True}
     except Exception as exc:
         fail(exc)
 
@@ -475,7 +496,8 @@ def review(body: ReviewRequest, user: User = Depends(ready_user)) -> dict[str, b
 def building_review(body: ReviewRequest, user: User = Depends(ready_user)) -> dict[str, Any]:
     try:
         task = owned_task(body.taskId, user)
-        return {"reviews": legacy.building_review(task, body.selected, body.selectionMethods)}
+        with mapping_jobs.result_operation(task):
+            return {"reviews": legacy.building_review(task, body.selected, body.selectionMethods)}
     except Exception as exc:
         fail(exc)
 
@@ -484,11 +506,12 @@ def building_review(body: ReviewRequest, user: User = Depends(ready_user)) -> di
 def building_confirm(body: ReviewRequest, user: User = Depends(ready_user)) -> dict[str, bool]:
     try:
         task = owned_task(body.taskId, user)
-        legacy.confirm_buildings(task, body.selected, body.buildingSelectionKinds)
-        task["entrust_date"] = body.entrustDate or task["entrust_date"]
-        if body.persistRules:
-            legacy.save_rules(task)
-        return {"ok": True}
+        with mapping_jobs.result_operation(task):
+            legacy.confirm_buildings(task, body.selected, body.buildingSelectionKinds)
+            task["entrust_date"] = body.entrustDate or task["entrust_date"]
+            if body.persistRules:
+                legacy.save_rules(task)
+            return {"ok": True}
     except Exception as exc:
         fail(exc)
 
@@ -497,24 +520,25 @@ def building_confirm(body: ReviewRequest, user: User = Depends(ready_user)) -> d
 def get_building_review(task_id: str, user: User = Depends(ready_user)) -> dict[str, Any]:
     try:
         task = owned_task(task_id, user)
-        if "building_reviews" not in task:
-            raise ValueError("请先完成楼盘审核")
-        workflow = {
-            "sheets": task.get("sheets", []), "sheet": task.get("sheet", ""), "headerRow": task.get("header_row", 1),
-            "sheetResult": task.get("sheet_result"), "mapping": task.get("mapping", {}),
-            "estateReviews": task.get("estate_review_groups", []),
-            "estateSelected": {item["key"]: item.get("selected", "") for item in task.get("estate_reviews", [])},
-            "estateSelectionMethods": {item["key"]: item.get("selectionMethod") or "manual" for item in task.get("estate_reviews", [])},
-            "originalName": task.get("original_name", ""),
-            "sourceAvailable": bool(task.get("path") and Path(task["path"]).is_file()),
-        }
-        return {
-            "reviews": task["building_reviews"],
-            "kind": task["kind"],
-            "entrustDate": task["entrust_date"],
-            "workflow": workflow,
-            "lastExport": task.get("last_export"),
-        }
+        with mapping_jobs.result_operation(task):
+            if "building_reviews" not in task:
+                raise ValueError("请先完成楼盘审核")
+            workflow = {
+                "sheets": task.get("sheets", []), "sheet": task.get("sheet", ""), "headerRow": task.get("header_row", 1),
+                "sheetResult": task.get("sheet_result"), "mapping": task.get("mapping", {}),
+                "estateReviews": task.get("estate_review_groups", []),
+                "estateSelected": {item["key"]: item.get("selected", "") for item in task.get("estate_reviews", [])},
+                "estateSelectionMethods": {item["key"]: item.get("selectionMethod") or "manual" for item in task.get("estate_reviews", [])},
+                "originalName": task.get("original_name", ""),
+                "sourceAvailable": bool(task.get("path") and Path(task["path"]).is_file()),
+            }
+            return {
+                "reviews": task["building_reviews"],
+                "kind": task["kind"],
+                "entrustDate": task["entrust_date"],
+                "workflow": workflow,
+                "lastExport": task.get("last_export"),
+            }
     except Exception as exc:
         fail(exc)
 
@@ -522,7 +546,9 @@ def get_building_review(task_id: str, user: User = Depends(ready_user)) -> dict[
 @app.post("/api/export", operation_id="exportTask")
 def export(body: ExportRequest, user: User = Depends(ready_user)) -> dict[str, Any]:
     try:
-        return legacy.build_output(owned_task(body.taskId, user), body.cleanOnly)
+        task = owned_task(body.taskId, user)
+        with mapping_jobs.result_operation(task):
+            return legacy.build_output(task, body.cleanOnly)
     except Exception as exc:
         fail(exc)
 

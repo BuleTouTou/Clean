@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import EstateDictionarySearch from "../components/EstateDictionarySearch.vue";
+import { checkMapping, recoverMappingStatus, waitForMapping } from "../mapping";
+import { pollUpload } from "../upload";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import {
   NAlert,
@@ -47,8 +49,11 @@ const step = ref(1);
 const busy = ref(false);
 const uploadStage = ref("");
 const uploadError = ref("");
+const mappingStage = ref("");
+const mappingError = ref("");
 let uploadController: AbortController | null = null;
-onBeforeUnmount(() => uploadController?.abort());
+let mappingController: AbortController | null = null;
+onBeforeUnmount(() => { uploadController?.abort(); mappingController?.abort(); });
 const file = ref<File | null>(null);
 const sheets = ref<SheetInfo[]>([]);
 const targets = ref<string[]>([]);
@@ -62,6 +67,9 @@ const buildingSelected = ref<Record<string, string>>({});
 const buildingKinds = ref<Record<string, BuildingSelectionKind>>({});
 const buildingConfirmed = ref<Record<string, boolean>>({});
 const REVIEW_TASK_KEY = "clean-building-review-task";
+const MAPPING_TASK_KEY = "clean-mapping-task";
+const UPLOAD_TASK_KEY = "clean-upload-task";
+const uploadCanResume = ref(false);
 const entrustDate = ref(Date.now());
 const exportResult = ref<ExportResponse | null>(null);
 const showCompletionModal = ref(false);
@@ -76,12 +84,18 @@ useQuery({
 const createTaskMutation = useMutation({ mutationFn: (value: BatchKind) => api.createTask(value) });
 const uploadMutation = useMutation({ mutationFn: ({ id, source, signal }: { id: string; source: File; signal: AbortSignal }) => api.upload(id, source, (stage) => { uploadStage.value = stage; }, signal) });
 const selectSheetMutation = useMutation({ mutationFn: ({ id, sheet }: { id: string; sheet: SheetInfo }) => api.selectSheet(id, sheet) });
-const mappingMutation = useMutation({ mutationFn: ({ id, value }: { id: string; value: Record<string, string> }) => api.mapping(id, value) });
 const buildingReviewMutation = useMutation({ mutationFn: ({ id, value, methods }: { id: string; value: Record<string, string>; methods: Record<string, EstateSelectionMethod> }) => api.buildingReview(id, value, methods) });
 const buildingConfirmMutation = useMutation({ mutationFn: ({ id, value, date, kinds }: { id: string; value: Record<string, string>; date: string; kinds: Record<string, BuildingSelectionKind> }) => api.buildingConfirm(id, value, date, kinds) });
 const exportMutation = useMutation({ mutationFn: ({ id, cleanOnly }: { id: string; cleanOnly: boolean }) => api.export(id, cleanOnly) });
 
 function resetTask() {
+  mappingController?.abort();
+  uploadController?.abort();
+  sessionStorage.removeItem(UPLOAD_TASK_KEY);
+  uploadCanResume.value = false;
+  sessionStorage.removeItem(MAPPING_TASK_KEY);
+  mappingStage.value = "";
+  mappingError.value = "";
   sessionStorage.removeItem(REVIEW_TASK_KEY);
   uploadError.value = "";
   taskId.value = "";
@@ -182,9 +196,13 @@ async function upload() {
   sourceAvailable.value = false;
   clearReviews();
   uploadError.value = "";
+  sessionStorage.setItem(UPLOAD_TASK_KEY, JSON.stringify({ id: taskId.value, kind: activeKind.value, name: file.value.name }));
+  uploadCanResume.value = true;
   uploadController = new AbortController();
   try {
     const result = await uploadMutation.mutateAsync({ id: taskId.value, source: file.value, signal: uploadController.signal });
+    sessionStorage.removeItem(MAPPING_TASK_KEY);
+    mappingError.value = "";
     sheets.value = result.sheets;
     originalName.value = result.received.name;
     sourceAvailable.value = true;
@@ -200,6 +218,7 @@ async function upload() {
 }
 
 async function selectSheet(sheet: SheetInfo) {
+  if (busy.value) return;
   const key = JSON.stringify([sheet.name, sheet.headerRow]);
   if (selectedSheetKey.value === key) {
     step.value = 3;
@@ -209,6 +228,10 @@ async function selectSheet(sheet: SheetInfo) {
   uploadStage.value = `正在读取“${sheet.name}”的完整数据并统计记录数`;
   try {
     const result = await selectSheetMutation.mutateAsync({ id: taskId.value, sheet });
+    sessionStorage.removeItem(UPLOAD_TASK_KEY);
+    uploadCanResume.value = false;
+    sessionStorage.removeItem(MAPPING_TASK_KEY);
+    mappingError.value = "";
     clearReviews();
     selectedSheetKey.value = key;
     targets.value = result.targets;
@@ -225,14 +248,19 @@ async function selectSheet(sheet: SheetInfo) {
 }
 
 async function confirmMapping() {
+  if (busy.value) return;
   const snapshot = recordSnapshot(mapping.value);
   if (mappingSnapshot.value === snapshot) {
     step.value = 4;
     return;
   }
   busy.value = true;
+  mappingError.value = "";
+  mappingController = new AbortController();
+  sessionStorage.setItem(MAPPING_TASK_KEY, taskId.value);
   try {
-    const result = await mappingMutation.mutateAsync({ id: taskId.value, value: mapping.value });
+    const result = await checkMapping(taskId.value, { ...mapping.value }, (stage) => { mappingStage.value = stage; }, mappingController.signal);
+    if (result.errors.length) throw new Error(String(result.errors[0].type || "请检查字段映射"));
     clearReviews();
     mappingSnapshot.value = snapshot;
     estateReviews.value = result.reviews;
@@ -241,9 +269,13 @@ async function confirmMapping() {
     step.value = 4;
     message.success(`已自动匹配 ${result.autoCount} 个小区`);
   } catch (error: unknown) {
-    message.error(errorMessage(error));
+    if (!mappingController.signal.aborted) {
+      mappingError.value = errorMessage(error);
+      message.error(mappingError.value);
+    }
   } finally {
     busy.value = false;
+    mappingStage.value = "";
   }
 }
 
@@ -407,8 +439,16 @@ function buildingReviewStatus(review: BuildingReviewItem) {
 }
 
 onMounted(async () => {
+  if (sessionStorage.getItem(UPLOAD_TASK_KEY)) {
+    await restoreUpload();
+    return;
+  }
   const savedId = sessionStorage.getItem(REVIEW_TASK_KEY);
-  if (!savedId) return;
+  if (!savedId) {
+    const mappingId = sessionStorage.getItem(MAPPING_TASK_KEY);
+    if (mappingId) await restoreMapping(mappingId);
+    return;
+  }
   busy.value = true;
   try {
     const result = await api.savedBuildingReview(savedId);
@@ -438,11 +478,93 @@ onMounted(async () => {
     step.value = result.lastExport ? 6 : 5;
   } catch (error: unknown) {
     sessionStorage.removeItem(REVIEW_TASK_KEY);
-    message.warning(errorMessage(error));
+    const mappingId = sessionStorage.getItem(MAPPING_TASK_KEY);
+    if (mappingId) await restoreMapping(mappingId);
+    else message.warning(errorMessage(error));
   } finally {
     busy.value = false;
   }
 });
+
+async function restoreUpload() {
+  if (busy.value) return;
+  let saved: { id: string; kind: BatchKind; name: string };
+  try {
+    saved = JSON.parse(sessionStorage.getItem(UPLOAD_TASK_KEY) || "null");
+    if (!saved?.id || !["sale", "rent"].includes(saved.kind) || !saved.name) throw new Error("invalid upload context");
+  } catch {
+    sessionStorage.removeItem(UPLOAD_TASK_KEY);
+    uploadCanResume.value = false;
+    return;
+  }
+  taskId.value = saved.id;
+  kind.value = saved.kind;
+  activeKind.value = saved.kind;
+  step.value = 2;
+  uploadError.value = "";
+  uploadCanResume.value = true;
+  busy.value = true;
+  uploadStage.value = "正在恢复上传进度";
+  uploadController = new AbortController();
+  try {
+    const result = await pollUpload(saved.id, (stage) => { uploadStage.value = stage; }, uploadController.signal, saved.name);
+    clearReviews();
+    sessionStorage.removeItem(MAPPING_TASK_KEY);
+    sheets.value = result.sheets;
+    originalName.value = result.received.name;
+    sourceAvailable.value = true;
+    message.success("已恢复上传结果，请选择工作表");
+  } catch (error: unknown) {
+    if (!uploadController.signal.aborted) {
+      uploadError.value = errorMessage(error);
+      message.warning(uploadError.value);
+    }
+  } finally {
+    busy.value = false;
+    uploadStage.value = "";
+  }
+}
+
+async function restoreMapping(savedId: string) {
+  busy.value = true;
+  mappingStage.value = "正在恢复楼盘检查";
+  mappingController = new AbortController();
+  try {
+    const status = await recoverMappingStatus(savedId, (stage) => { mappingStage.value = stage; }, mappingController.signal);
+    const workflow = status.workflow;
+    if (!workflow?.sheetResult) {
+      sessionStorage.removeItem(MAPPING_TASK_KEY);
+      throw new Error("未找到可恢复的楼盘检查，请重新选择工作表");
+    }
+    taskId.value = savedId;
+    kind.value = workflow.kind;
+    activeKind.value = workflow.kind;
+    sheets.value = workflow.sheets;
+    originalName.value = workflow.originalName;
+    sourceAvailable.value = workflow.sourceAvailable;
+    selectedSheetKey.value = JSON.stringify([workflow.sheet, workflow.headerRow]);
+    targets.value = workflow.sheetResult.targets;
+    suggestions.value = workflow.sheetResult.suggestions;
+    mapping.value = workflow.mapping;
+    entrustDate.value = new Date(`${workflow.entrustDate}T12:00:00`).getTime();
+    step.value = 3;
+    const result = await waitForMapping(savedId, status, (stage) => { mappingStage.value = stage; }, mappingController.signal, workflow.mapping);
+    if (result.errors.length) throw new Error(String(result.errors[0].type || "请检查字段映射"));
+    clearReviews();
+    mappingSnapshot.value = recordSnapshot(mapping.value);
+    estateReviews.value = result.reviews;
+    step.value = 4;
+    message.success("已恢复楼盘检查结果");
+  } catch (error: unknown) {
+    if (!mappingController.signal.aborted) {
+      mappingError.value = errorMessage(error);
+      message.warning(mappingError.value);
+    }
+  } finally {
+    busy.value = false;
+    mappingStage.value = "";
+  }
+}
 
 async function confirmBuilding() {
   if (pendingBuildingCount()) {
@@ -493,7 +615,7 @@ async function exportFile(cleanOnly: boolean) {
     <n-tag v-if="taskId" type="info" round>任务 {{ taskId }}</n-tag>
   </div>
 
-  <n-spin :show="busy" :description="uploadStage || undefined">
+  <n-spin :show="busy" :description="mappingStage || uploadStage || undefined">
     <div class="mb-4"><n-button :disabled="busy || step === 1 || !!exportResult" @click="goBack">返回上一步</n-button></div>
     <n-card v-if="step === 1" title="创建清洗批次" class="shadow-sm">
       <p class="mb-5 text-slate-500">请选择本次数据对应的业务类型。</p>
@@ -507,6 +629,7 @@ async function exportFile(cleanOnly: boolean) {
     <n-card v-else-if="step === 2" title="上传原始文件" class="shadow-sm">
       <input type="file" accept=".csv,.xls,.xlsx" :disabled="busy" class="mb-5 block w-full rounded border border-dashed border-slate-300 bg-white p-8" @change="handleFileChange" />
       <n-alert v-if="uploadError" type="error" class="mb-5">{{ uploadError }}</n-alert>
+      <n-button v-if="uploadError && uploadCanResume" :disabled="busy" class="mb-5" @click="restoreUpload">恢复上传进度（不重传文件）</n-button>
       <p v-if="originalName" class="mb-4">已上传：{{ originalName }}</p>
       <n-alert v-if="originalName && !sourceAvailable" class="mb-4">源文件已在导出后清理。当前工作表可继续使用；如需改选其他工作表，请重新上传文件。</n-alert>
       <n-alert v-if="sheets.length" type="success" title="文件识别完成" class="mb-4">请选择要清洗的工作表。</n-alert>
@@ -520,13 +643,15 @@ async function exportFile(cleanOnly: boolean) {
     </n-card>
 
     <n-card v-else-if="step === 3" title="确认字段映射" class="shadow-sm">
+      <n-alert v-if="mappingError" type="error" class="mb-4">{{ mappingError }}</n-alert>
+      <n-alert v-if="mappingStage" type="info" class="mb-4">{{ mappingStage }}。检查在后台继续，短暂断网后会自动恢复查询。</n-alert>
       <div class="overflow-x-auto">
         <table class="w-full text-left text-sm">
           <thead><tr class="border-b text-slate-500"><th class="p-3">原始字段</th><th class="p-3">目标字段</th><th class="p-3">置信度</th><th class="p-3">判断依据</th></tr></thead>
           <tbody>
             <tr v-for="item in suggestions" :key="item.source" class="border-b">
               <td class="p-3 font-medium">{{ item.source }}</td>
-              <td class="p-3"><n-select v-model:value="mapping[item.source]" :options="[{ label: '不导入', value: '__ignore__' }, ...targets.map((target) => ({ label: target, value: target }))]" /></td>
+              <td class="p-3"><n-select v-model:value="mapping[item.source]" :disabled="busy" :options="[{ label: '不导入', value: '__ignore__' }, ...targets.map((target) => ({ label: target, value: target }))]" /></td>
               <td class="p-3">{{ Math.round(item.confidence * 100) }}%</td>
               <td class="p-3 text-slate-500">{{ item.reason }}</td>
             </tr>
@@ -534,7 +659,7 @@ async function exportFile(cleanOnly: boolean) {
         </table>
       </div>
       <div class="mt-6 flex justify-end">
-        <n-button type="primary" @click="confirmMapping">确认映射 检查楼盘</n-button>
+        <n-button type="primary" :loading="busy" :disabled="busy" @click="confirmMapping">确认映射 检查楼盘</n-button>
       </div>
     </n-card>
 

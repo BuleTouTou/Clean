@@ -86,7 +86,7 @@ export const api = {
   createTask: (kind: BatchKind) => send<{ taskId: string; headers: string[] }>(generated.createTask({ data: { kind } })),
   upload: uploadFile,
   selectSheet: (taskId: string, sheet: SheetInfo) => send<SelectSheetResponse>(generated.selectSheet({ data: { taskId, sheet: sheet.name, headerRow: sheet.headerRow } })),
-  mapping: (taskId: string, mapping: Record<string, string>) => send<MappingResponse>(generated.saveMapping({ data: { taskId, mapping } })),
+  mapping: (taskId: string, mapping: Record<string, string>) => send<MappingResponse>(generated.saveMapping({ params: {}, data: { taskId, mapping } })),
   searchEstateDictionary: (taskId: string, groupKey: string, query: string, page = 1) => request<{ items: EstateReviewCandidate[]; total: number; page: number; pageSize: number }>(`/api/tasks/${encodeURIComponent(taskId)}/estate-dictionary?${new URLSearchParams({ groupKey, q: query, page: String(page) })}`),
   addEstateCandidate: (taskId: string, groupKey: string, candidateId: string) => request<{ group: EstateReviewGroup }>(`/api/tasks/${encodeURIComponent(taskId)}/estate-candidates`, { method: "POST", body: JSON.stringify({ groupKey, candidateId }) }),
   review: (taskId: string, selected: Record<string, string>, entrustDate: string, selectionMethods: Record<string, EstateSelectionMethod> = {}) => send<{ ok: boolean }>(generated.reviewEstate({ data: { taskId, selected, selectionMethods, entrustDate } })),

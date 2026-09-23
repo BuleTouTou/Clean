@@ -397,7 +397,11 @@ def merge_building_prefix(prefix, raw_building):
 def building_decision_key(estate, raw_building):
     return estate_output_name(estate)+"|"+str(raw_building or "").strip()
 
-def estate_review(task):
+def estate_review(task, progress=None):
+    def report(stage, completed, total):
+        if progress: progress(stage,completed,total)
+
+    report("正在加载楼盘字典",0,1)
     mapping=task["mapping"]; rows=task["rows"]; estates=[prepare_estate(estate) for estate in load_estates()]; unit_catalog=load_unit_catalog(); unit_index=unit_catalog["by_estate"]; rules=jload(RULES_FILE,{})
     src_by_target={}
     for src,tgts in mapping.items():
@@ -406,13 +410,58 @@ def estate_review(task):
     community_src=src_by_target.get("小区",[])
     building_src=src_by_target.get("栋幢",[])
     if not community_src: return [], [{"type":"小区没有映射字段","count":len(rows)}]
-    exact={}; compact={}
+
+    # 名称、别名和院号组合只准备一次，后续各栋座共享这份只读名称索引。
+    exact={}; compact={}; name_profiles=[]; courtyard_prefixes={}; prefix_by_names={}; building_identities={}
+    def names_key(estate):
+        return estate["楼盘"],estate.get("期名",""),estate.get("别名","")
     for e in estates:
-        names=set(estate_match_names(e))
-        for prefix in building_courtyard_prefixes(unit_index.get(e["楼盘"],{})):
-            names.update(name+prefix for name in estate_match_names(e))
+        base_names=estate_match_names(e)
+        if e["楼盘"] not in courtyard_prefixes:
+            courtyard_prefixes[e["楼盘"]]=sorted(building_courtyard_prefixes(unit_index.get(e["楼盘"],{})),key=len,reverse=True)
+        names=set(base_names); prefix_lookup={}
+        for prefix in courtyard_prefixes[e["楼盘"]]:
+            for name in base_names:
+                combined=name+prefix
+                names.add(combined)
+                prefix_lookup.setdefault(estate_norm(combined,True),prefix)
+        prefix_by_names[names_key(e)]=prefix_lookup
+        building_identities[names_key(e)]=(estate_norm(e["楼盘"],True),estate_norm(e.get("期名",""),True))
+        normalized_names=set()
         for name in names:
-            exact.setdefault(estate_norm(name),[]).append(e); compact.setdefault(estate_norm(name,True),[]).append(e)
+            name_exact=estate_norm(name); name_compact=estate_norm(name,True)
+            exact.setdefault(name_exact,[]).append(e); compact.setdefault(name_compact,[]).append(e)
+            normalized_names.add(name_compact)
+        name_profiles.append((e,normalized_names))
+    exact={name:unique_estates(items) for name,items in exact.items()}
+    compact={name:unique_estates(items) for name,items in compact.items()}
+
+    def prefix_for(raw_name, estate):
+        return prefix_by_names[names_key(estate)].get(raw_name,"")
+
+    @lru_cache(maxsize=64)
+    def recalled_names(raw_name, match_name):
+        # 缓存键必须包含两种实际比较文本：栋座分区提示会改变 match_name。
+        # 缓存仅属于本次检查且有上限，不会跨任务或字典版本残留。
+        related=[]; fuzzy=[]; similar=[]; score_by_name={}
+        texts=(raw_name,) if raw_name==match_name else (raw_name,match_name)
+        for estate,names in name_profiles:
+            for name in names:
+                if name not in score_by_name:
+                    score_by_name[name]=max(SequenceMatcher(None,text,name).ratio() for text in texts)
+            score=max(score_by_name[name] for name in names)
+            item=(estate,round(score,3))
+            if raw_name and score>=MANUAL_ESTATE_NAME_SIMILARITY: similar.append(item)
+            if raw_name and any(raw_name in name for name in names): related.append(item)
+            elif score>=.35: fuzzy.append(item)
+        return related,fuzzy,similar
+
+    @lru_cache(maxsize=256)
+    def saved_candidate_for(choice):
+        return resolve_estate_candidate(estates,choice)
+
+    report("正在加载楼盘字典",1,1)
+    report("正在整理楼盘与栋座",0,len(rows))
     groups={}
     for r in rows:
         raw=" ".join(str(r.get(s) or "").strip() for s in community_src).strip()
@@ -420,66 +469,74 @@ def estate_review(task):
         key=community_decision_key(raw,raw_build); hint=phase_hint(raw) or phase_hint(raw_build)
         group=groups.setdefault(key,{"raw":raw,"rawBuilding":raw_build,"hint":hint,"buildings":set(),"rows":[]}); group["rows"].append(r["_row"])
         if raw_build: group["buildings"].add(raw_build)
+    report("正在整理楼盘与栋座",len(rows),len(rows))
     reviews=[]; auto={}
     saved=rules.get("estates",{})
-    for key,group in groups.items():
+    report("正在检查楼盘",0,len(groups))
+    last_progress=time.monotonic()
+    for completed,(key,group) in enumerate(groups.items(),1):
         raw=group["raw"]; raw_build=group["rawBuilding"]; hint=group["hint"]; rownums=group["rows"]; raw_buildings=sorted(group["buildings"])
+        raw_name=estate_norm(raw,True)
         match_text=raw if not hint or phase_hint(raw) else raw+hint
+        # 栋座兼容性不能随小区名称缓存；同一小区的不同栋座可能属于不同期。
+        building_states={}
+        def with_building(candidate):
+            identity=building_identities[names_key(candidate)]
+            if identity not in building_states:
+                building_states[identity]=estate_building_compatibility(candidate,raw_build,unit_catalog)
+            state=building_states[identity]
+            return {**candidate,"buildingState":state["state"],"matchedBuildings":state["matchedBuildings"],"buildingPhases":state["phases"]}
+
         found=[]; method=""; conf=0
         saved_exact=key in saved; saved_choice=saved.get(key,saved.get(raw,""))
         if saved_choice:
-            saved_candidate=resolve_estate_candidate(estates,saved_choice)
+            saved_candidate=saved_candidate_for(rule_candidate_value(saved_choice))
             if saved_candidate:
-                saved_state=candidate_for_building(saved_candidate,raw_build,unit_catalog)["buildingState"]
+                saved_state=with_building(saved_candidate)["buildingState"]
                 if saved_exact or not raw_build or saved_state=="unique": found=[saved_candidate]; method="已确认栋座规则" if saved_exact else "已确认规则"; conf=1
-        exact_found=unique_estates(exact.get(estate_norm(match_text),[]))
-        compact_found=unique_estates(compact.get(estate_norm(match_text,True),[]))
+        exact_found=exact.get(estate_norm(match_text),[])
+        compact_found=compact.get(estate_norm(match_text,True),[])
         if not found and len(exact_found)==1:
-            state=candidate_for_building(exact_found[0],raw_build,unit_catalog)["buildingState"]
+            state=with_building(exact_found[0])["buildingState"]
             if state!="incompatible": found=exact_found; method="楼盘加期名精确匹配" if not hint else "名称与栋座联合唯一匹配"; conf=1
         if not found and len(compact_found)==1:
-            state=candidate_for_building(compact_found[0],raw_build,unit_catalog)["buildingState"]
+            state=with_building(compact_found[0])["buildingState"]
             if state!="incompatible": found=compact_found; method="去除无意义差异后匹配" if not hint else "名称与栋座联合唯一匹配"; conf=.99
         name_candidates=exact_found or compact_found
         if not found and raw_build and name_candidates:
-            unique_by_building=[candidate for candidate in name_candidates if candidate_for_building(candidate,raw_build,unit_catalog)["buildingState"]=="unique"]
+            unique_by_building=[candidate for candidate in name_candidates if with_building(candidate)["buildingState"]=="unique"]
             if len(unique_by_building)==1: found=unique_by_building; method="栋座唯一对应期名"; conf=1
         if found:
-            prefix=community_building_prefix(raw,found[0],unit_index)
+            prefix=prefix_for(raw_name,found[0])
             auto[key]={"estate":found[0],"method":method,"confidence":conf,"community_building_prefix":prefix}
-            continue
-        scored_candidates=[]
-        source_candidates=name_candidates
-        if source_candidates:
-            scored_candidates=[{**candidate,"score":1.0} for candidate in source_candidates]
-        # 同名但栋座不覆盖时仍需召回相关楼盘，精确名称不能截断人工审核候选。
-        if not source_candidates or (raw_build and all(candidate_for_building(e,raw_build,unit_catalog)["buildingState"]=="incompatible" for e in source_candidates)):
-            related=[]; fuzzy=[]; similar_names=[]
-            raw_name=estate_norm(raw,True)
-            for e in estates:
-                names=set(estate_match_names(e))
-                for p in building_courtyard_prefixes(unit_index.get(e["楼盘"],{})):
-                    names.update(name+p for name in estate_match_names(e))
-                # 人工候选也比较原始小区名，栋座里的分区提示不能挤掉名称相近的小区。
-                score=max(SequenceMatcher(None,text,estate_norm(name,True)).ratio() for text in (raw_name,estate_norm(match_text,True)) for name in names)
-                item={**e,"score":round(score,3)}
-                if raw_name and score>=MANUAL_ESTATE_NAME_SIMILARITY: similar_names.append(item)
-                if raw_name and any(raw_name in estate_norm(name,True) for name in names): related.append(item)
-                elif score>=.35: fuzzy.append(item)
-            # 保留原有栋座优先的召回，再补齐名称高度相似项，仅供人工选择。
-            fuzzy.sort(key=lambda candidate:(candidate_for_building(candidate,raw_build,unit_catalog)["buildingState"] not in ("unique","compatible"),-candidate["score"],candidate["candidate_id"]))
-            scored_candidates.extend(related or fuzzy[:8])
-            scored_candidates.extend(similar_names)
-        candidates=[]
-        for candidate in unique_estates(scored_candidates):
-            scored=next((item.get("score",0) for item in scored_candidates if item["candidate_id"]==candidate["candidate_id"]),0)
-            prefix=community_building_prefix(raw,candidate,unit_index)
-            candidates.append({**candidate_for_building(candidate,raw_build,unit_catalog),"score":scored,"community_building_prefix":prefix})
-        rank={"unique":0,"compatible":1,"unknown":2,"incompatible":3}
-        candidates=sorted(candidates,key=lambda candidate:(rank.get(candidate["buildingState"],4),-candidate["score"],candidate["match_name"]))
-        reviews.append({"key":key,"raw":raw,"rawBuilding":raw_build,"phaseHint":hint,"buildings":raw_buildings,"rows":rownums,"candidates":candidates,"selected":"","selectionMethod":""})
+        else:
+            scored_candidates=[]
+            source_candidates=name_candidates
+            if source_candidates:
+                scored_candidates=[{**candidate,"score":1.0} for candidate in source_candidates]
+            # 同名但栋座不覆盖时仍需召回相关楼盘，精确名称不能截断人工审核候选。
+            if not source_candidates or (raw_build and all(with_building(e)["buildingState"]=="incompatible" for e in source_candidates)):
+                related,fuzzy,similar_names=recalled_names(raw_name,estate_norm(match_text,True))
+                # 只有名称召回复用；模糊候选的栋座优先排序仍按当前栋座重新计算。
+                if related:
+                    recalled=related
+                else:
+                    recalled=sorted(fuzzy,key=lambda item:(with_building(item[0])["buildingState"] not in ("unique","compatible"),-item[1],item[0]["candidate_id"]))[:8]
+                scored_candidates.extend({**estate,"score":score} for estate,score in recalled)
+                scored_candidates.extend({**estate,"score":score} for estate,score in similar_names)
+            candidates=[]
+            for candidate in unique_estates(scored_candidates):
+                prefix=prefix_for(raw_name,candidate)
+                candidates.append({**with_building(candidate),"community_building_prefix":prefix})
+            rank={"unique":0,"compatible":1,"unknown":2,"incompatible":3}
+            candidates=sorted(candidates,key=lambda candidate:(rank.get(candidate["buildingState"],4),-candidate["score"],candidate["match_name"]))
+            reviews.append({"key":key,"raw":raw,"rawBuilding":raw_build,"phaseHint":hint,"buildings":raw_buildings,"rows":rownums,"candidates":candidates,"selected":"","selectionMethod":""})
+        now=time.monotonic()
+        if completed==len(groups) or now-last_progress>=.1:
+            report("正在检查楼盘",completed,len(groups)); last_progress=now
     grouped_reviews=group_estate_reviews(reviews)
     task["estate_auto"]=auto; task["estate_reviews"]=reviews; task["estate_review_groups"]=grouped_reviews
+    report("楼盘检查完成",len(groups),len(groups))
     return grouped_reviews, []
 
 

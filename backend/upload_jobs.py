@@ -21,7 +21,7 @@ def inspect_and_store(task: dict, source: Path) -> dict:
         task["upload_status"] = {"state": "processing", "stage": stage}
 
     path, sheets = core.inspect_upload(source, progress)
-    task["upload_status"] = {"state": "processing", "stage": "正在保存原始文件"}
+    task["upload_status"] = {"state": "processing", "stage": "文件已接收，正在保存并校验原始文件"}
     storage = get_storage()
     artifact = None
     if storage is not None:

@@ -1,0 +1,18 @@
+# Build from the verified production image to retain its OSS adapter and SDK.
+# The payload contains only the changed backend modules and the built frontend.
+ARG BASE_IMAGE=housing-cleaner:v0.2.13-oss
+FROM ${BASE_IMAGE} AS crc-builder
+USER root
+RUN sed -i 's#http://deb.debian.org#https://mirrors.aliyun.com#g' /etc/apt/sources.list.d/debian.sources \
+    && apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update \
+    && apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y --no-install-recommends gcc libc6-dev \
+    && python -m pip wheel --no-cache-dir --no-deps --no-binary=crcmod crcmod==1.7 --wheel-dir=/wheels
+
+FROM ${BASE_IMAGE}
+COPY --from=crc-builder /wheels/ /tmp/crc-wheels/
+RUN python -m pip install --no-index --no-deps --force-reinstall /tmp/crc-wheels/crcmod-*.whl \
+    && python -c "import importlib; m=importlib.import_module('crcmod.crcmod'); assert m._usingExtension, 'CRC C extension required'" \
+    && python -m crcmod.test \
+    && rm -rf /tmp/crc-wheels
+COPY backend/ /app/backend/
+COPY dist/ /app/frontend/dist/

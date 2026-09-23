@@ -1,4 +1,5 @@
 import type { BatchKind, MappingResponse, SelectSheetResponse, SheetInfo } from "./api";
+import { fetchJsonWithProgress } from "./response";
 
 export interface MappingStatus {
   state: "idle" | "queued" | "processing" | "complete" | "failed";
@@ -25,41 +26,24 @@ class StatusError extends Error {
   constructor(message: string, readonly retryable = false) { super(message); }
 }
 
-async function statusRequest(url: string, signal: AbortSignal, body?: unknown): Promise<MappingStatus> {
+async function statusRequest(url: string, signal: AbortSignal, body?: unknown, progress?: (stage: string) => void): Promise<MappingStatus> {
   signal.throwIfAborted();
-  const controller = new AbortController();
-  const abort = () => controller.abort();
-  signal.addEventListener("abort", abort, { once: true });
-  const timer = setTimeout(abort, 15_000);
-  try {
-    const response = await fetch(url, {
-      method: body === undefined ? "GET" : "POST", credentials: "same-origin", signal: controller.signal,
-      ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
-    });
-    let data;
-    try {
-      data = await response.json();
-    } catch (error) {
-      // Losing the body after receiving HTTP headers is still a connection loss.
-      if (response.ok && !(error instanceof SyntaxError)) throw error;
-      data = {};
-    }
-    if (!response.ok) {
-      throw new StatusError(data.error || data.detail || (response.status === 401
-        ? "登录已失效，请重新登录后继续检查楼盘" : `楼盘检查请求失败（${response.status}）`), response.status >= 500);
-    }
-    if (!["idle", "queued", "processing", "complete", "failed"].includes(data.state)) {
-      throw new StatusError("楼盘检查状态异常，请稍后重试");
-    }
-    return data as MappingStatus;
-  } finally {
-    clearTimeout(timer);
-    signal.removeEventListener("abort", abort);
+  const { response, data } = await fetchJsonWithProgress(url, {
+    method: body === undefined ? "GET" : "POST", credentials: "same-origin", signal,
+    ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+  }, (bytes) => { if (bytes >= 128 * 1024) progress?.(`正在接收楼盘检查结果（${(bytes / 1024 / 1024).toFixed(1)} MB）`); });
+  if (!response.ok) {
+    throw new StatusError(data?.error || data?.detail || (response.status === 401
+      ? "登录已失效，请重新登录后继续检查楼盘" : `楼盘检查请求失败（${response.status}）`), response.status >= 500);
   }
+  if (!data || !["idle", "queued", "processing", "complete", "failed"].includes(data.state)) {
+    throw new StatusError("楼盘检查状态异常，请稍后重试");
+  }
+  return data as MappingStatus;
 }
 
-export function mappingStatus(taskId: string, signal: AbortSignal, restore = false): Promise<MappingStatus> {
-  return statusRequest(`/api/tasks/${encodeURIComponent(taskId)}/mapping${restore ? "?restore=true" : ""}`, signal);
+export function mappingStatus(taskId: string, signal: AbortSignal, restore = false, progress?: (stage: string) => void): Promise<MappingStatus> {
+  return statusRequest(`/api/tasks/${encodeURIComponent(taskId)}/mapping${restore ? "?restore=true" : ""}`, signal, undefined, progress);
 }
 
 function wait(signal: AbortSignal): Promise<void> {
@@ -75,7 +59,7 @@ export async function recoverMappingStatus(taskId: string, progress: (stage: str
   signal: AbortSignal): Promise<MappingStatus> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await mappingStatus(taskId, signal, true);
+      return await mappingStatus(taskId, signal, true, progress);
     } catch (error) {
       if (signal.aborted || (error instanceof StatusError && !error.retryable)) throw error;
       if (attempt >= 4) throw new Error("暂时无法恢复楼盘检查进度，请恢复网络后刷新页面继续");
@@ -108,7 +92,7 @@ export async function waitForMapping(taskId: string, initial: MappingStatus | un
       await wait(signal);
     }
     try {
-      status = await mappingStatus(taskId, signal);
+      status = await mappingStatus(taskId, signal, false, progress);
       failures = 0;
     } catch (error) {
       if (signal.aborted) throw error;
@@ -126,7 +110,7 @@ export async function checkMapping(taskId: string, mapping: Record<string, strin
   progress("正在提交楼盘检查");
   let status: MappingStatus | undefined;
   try {
-    status = await statusRequest("/api/mapping?background=true", signal, { taskId, mapping });
+    status = await statusRequest("/api/mapping?background=true", signal, { taskId, mapping }, progress);
   } catch (error) {
     if (signal.aborted || (error instanceof StatusError && !error.retryable)) throw error;
     // A lost acknowledgement does not mean the job failed. Query it, never blindly resubmit.

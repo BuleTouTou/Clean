@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { connectionError } from "../response";
 import EstateDictionarySearch from "../components/EstateDictionarySearch.vue";
 import { checkMapping, recoverMappingStatus, waitForMapping } from "../mapping";
 import { pollUpload } from "../upload";
@@ -13,6 +14,7 @@ import {
   NDatePicker,
   NInput,
   NModal,
+  NPagination,
   NRadio,
   NRadioGroup,
   NResult,
@@ -62,6 +64,16 @@ const mapping = ref<Record<string, string>>({});
 const estateReviews = ref<EstateReviewGroup[]>([]);
 const estateSelected = ref<Record<string, string>>({});
 const estateSelectionMethods = ref<Record<string, EstateSelectionMethod>>({});
+const estatePage = ref(1);
+const estatePageSize = 10;
+const estateFilter = ref("");
+const filteredEstateReviews = computed(() => {
+  const query = estateFilter.value.trim().toLocaleLowerCase();
+  return query ? estateReviews.value.filter((group) => group.raw.toLocaleLowerCase().includes(query)) : estateReviews.value;
+});
+const visibleEstateReviews = computed(() => filteredEstateReviews.value.slice((estatePage.value - 1) * estatePageSize, estatePage.value * estatePageSize));
+watch(estateFilter, () => { estatePage.value = 1; });
+watch(() => filteredEstateReviews.value.length, (count) => { estatePage.value = Math.min(estatePage.value, Math.max(1, Math.ceil(count / estatePageSize))); });
 const buildingReviews = ref<BuildingReviewItem[]>([]);
 const buildingSelected = ref<Record<string, string>>({});
 const buildingKinds = ref<Record<string, BuildingSelectionKind>>({});
@@ -137,6 +149,8 @@ function currentEstateSnapshot(): string {
 }
 
 function clearReviews() {
+  estatePage.value = 1;
+  estateFilter.value = "";
   estateReviews.value = [];
   estateSelected.value = {};
   estateSelectionMethods.value = {};
@@ -152,7 +166,7 @@ function goBack() {
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "操作失败，请稍后重试";
+  return connectionError(error) || (error instanceof Error ? error.message : "操作失败，请稍后重试");
 }
 
 function handleFileChange(event: Event) {
@@ -667,8 +681,13 @@ async function exportFile(cleanOnly: boolean) {
       <n-alert class="mb-4" :type="estateReviews.length ? 'info' : 'success'">
         {{ estateReviews.length ? "同一原始小区已合并展示。确认楼盘与期名后，可批量选择此楼盘（含未覆盖栋座）；下一步会展示栋座规范化建议，供核对和手动修改。" : "小区与期名已全部自动确认，无需人工复核。" }}
       </n-alert>
-      <n-collapse v-if="estateReviews.length" :default-expanded-names="estateReviews.map((group) => group.key)">
-        <n-collapse-item v-for="group in estateReviews" :key="group.key" :name="group.key">
+      <div v-if="estateReviews.length" class="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <n-input v-model:value="estateFilter" clearable placeholder="按原始小区名称查找" aria-label="查找待审核小区" class="max-w-sm" />
+        <span class="text-sm text-slate-500">共 {{ filteredEstateReviews.length }} 组小区，每页 {{ estatePageSize }} 组；翻页和搜索会保留已选结果。</span>
+        <n-pagination v-model:page="estatePage" :page-size="estatePageSize" :item-count="filteredEstateReviews.length" show-quick-jumper />
+      </div>
+      <n-collapse v-if="visibleEstateReviews.length" :key="`${estatePage}:${estateFilter}`" :default-expanded-names="visibleEstateReviews.map((group) => group.key)">
+        <n-collapse-item v-for="group in visibleEstateReviews" :key="group.key" :name="group.key">
           <template #header>
             <div class="min-w-0 py-2">
               <div class="flex flex-wrap items-center gap-2">
@@ -753,6 +772,10 @@ async function exportFile(cleanOnly: boolean) {
           </div>
         </n-collapse-item>
       </n-collapse>
+      <p v-if="estateReviews.length && !filteredEstateReviews.length" class="my-6 text-slate-500">没有找到符合名称的小区，请修改搜索条件。</p>
+      <div v-if="filteredEstateReviews.length > estatePageSize" class="mt-5 flex justify-end">
+        <n-pagination v-model:page="estatePage" :page-size="estatePageSize" :item-count="filteredEstateReviews.length" show-quick-jumper />
+      </div>
       <div class="mt-6 flex flex-wrap items-center justify-end gap-3">
         <span v-if="unresolvedBuildings()" class="text-sm text-amber-700">仍有 {{ unresolvedBuildings() }} 个栋座未确认，可暂不匹配并在导出时保留阻断异常。</span>
         <n-button type="primary" @click="confirmEstate">保存确认并检查栋座</n-button>

@@ -1,0 +1,4 @@
+# Retain the live OSS adapter, CRC extension and backend for a frontend-only fix.
+ARG BASE_IMAGE=housing-cleaner:v0.2.14-oss
+FROM ${BASE_IMAGE}
+COPY dist/ /app/frontend/dist/

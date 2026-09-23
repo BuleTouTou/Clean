@@ -1,5 +1,6 @@
 import * as generated from "./generated/services/general";
 import { uploadFile } from "./upload";
+import { connectionError, fetchJsonWithProgress } from "./response";
 
 export type BatchKind = "sale" | "rent";
 export interface SheetInfo { name: string; hidden: boolean; rows: number | null; cols: number; headerRow: number; preview: string[][]; previewLimited?: boolean; }
@@ -60,14 +61,19 @@ export interface ReportsResponse { items: ReportItem[]; total: number; page: num
 export interface UserInfo { id: number; username: string; name: string; role: "admin" | "user"; mustChangePassword: boolean; isActive: boolean; createdAt: string; }
 
 async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
-  const response = await fetch(url, {
-    ...options,
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || `请求失败（${response.status}）`);
-  return data as T;
+  try {
+    const { response, data } = await fetchJsonWithProgress(url, {
+      ...options,
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    }, undefined, 30_000);
+    if (!response.ok) throw new Error(data.error || `请求失败（${response.status}）`);
+    return data as T;
+  } catch (error) {
+    const message = connectionError(error);
+    if (message) throw new Error(message);
+    throw error;
+  }
 }
 
 function send<T>(method: PromiseLike<unknown>): Promise<T> {

@@ -158,6 +158,9 @@ def submit(task: dict, mapping: dict) -> Future:
                     snapshot["mapping_errors"] = errors
                     with lock:
                         task.update({key: snapshot.get(key, [] if key != "estate_auto" else {}) for key in RESULT_KEYS})
+                        for key in ("dictionary_version", "_dictionary_snapshot"):
+                            if key in snapshot:
+                                task[key] = snapshot[key]
                         job.state, job.stage = "complete", "楼盘检查完成"
                         job.completed = job.total
                         result = _result(task)

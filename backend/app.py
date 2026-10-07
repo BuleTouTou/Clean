@@ -105,10 +105,12 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="房源数据清洗工具",
-    version="0.2.14",
+    version="0.2.16",
     description="本地运行的北京房源数据清洗服务",
     lifespan=lifespan,
 )
+from .legacy_task_proxy import LegacyTaskProxyMiddleware
+app.add_middleware(LegacyTaskProxyMiddleware)
 
 
 def fail(exc: Exception) -> None:
@@ -160,6 +162,8 @@ def owned_task(task_id: str, user: User) -> dict[str, Any]:
 @app.exception_handler(HTTPException)
 async def http_exception_handler(_request: Request, exc: HTTPException) -> JSONResponse:
     # 保持现有前端约定：错误字段名为 error，而不是 FastAPI 默认的 detail。
+    if isinstance(exc.detail, dict):
+        return JSONResponse(status_code=exc.status_code, content={"error": exc.detail.get("message", "操作失败"), "detail": exc.detail})
     message = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
     return JSONResponse(status_code=exc.status_code, content={"error": message})
 
@@ -326,6 +330,7 @@ def create_task(body: TaskRequest, user: User = Depends(ready_user)) -> dict[str
             "user_id": user.id,
             "username": user.username,
             "kind": body.kind,
+            "managed_dictionary": True,
             "started": legacy.utc_now_iso(),
             "entrust_date": str(date.today()),
             "template_signature": info["signature"],
@@ -563,6 +568,8 @@ def download(token: str, _admin: User = Depends(admin_user)) -> FileResponse | R
 
 from .phone_api import router as phone_router
 app.include_router(phone_router(ready_user, admin_user))
+from .dictionary_api import router as dictionary_router
+app.include_router(dictionary_router(ready_user, admin_user))
 
 
 class ApplicationStaticFiles(StaticFiles):
@@ -571,7 +578,7 @@ class ApplicationStaticFiles(StaticFiles):
             return await super().get_response(path, scope)
         except StarletteHTTPException as exc:
             # Vue history routes must survive reload. Missing API/assets remain real 404s.
-            if exc.status_code == 404 and path.split("/", 1)[0] in {"phone-detection", "reports", "users", "login", "change-password"} and "." not in path:
+            if exc.status_code == 404 and path.split("/", 1)[0] in {"estate-dictionary", "phone-detection", "reports", "users", "login", "change-password"} and "." not in path:
                 return await super().get_response("index.html", scope)
             raise
 

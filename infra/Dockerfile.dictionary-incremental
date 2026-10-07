@@ -1,0 +1,9 @@
+# Keep the deployed OSS adapter and provider runtime intact.
+# Build context: the verified release archive, including compiled dist.
+ARG BASE_IMAGE=housing-cleaner:v0.2.15-oss
+FROM ${BASE_IMAGE}
+RUN pip install --no-cache-dir 'httpx==0.28.1'
+COPY backend/app.py backend/core.py backend/mapping_jobs.py backend/dictionary_api.py backend/dictionary_models.py backend/dictionary_service.py backend/legacy_task_proxy.py /app/backend/
+COPY backend/migrations/env.py /app/backend/migrations/env.py
+COPY backend/migrations/versions/0006_estate_dictionary.py /app/backend/migrations/versions/0006_estate_dictionary.py
+COPY frontend/dist/ /app/frontend/dist/

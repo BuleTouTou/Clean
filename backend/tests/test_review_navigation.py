@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from backend import core
 from backend.app import app
-from backend.tests.test_estate_phase_review import estate, unit_catalog
+from backend.tests.test_estate_phase_review import estate, install_managed_dictionary, unit_catalog
 from backend.tests.test_upload_reliability import login_task, post_upload
 
 
@@ -15,6 +15,7 @@ def prepare_review(client, monkeypatch, covered=True):
     catalog = unit_catalog([('幸福里', '一期', '1幢', '')] if covered else [])
     monkeypatch.setattr(core, 'load_unit_catalog', lambda: catalog)
     monkeypatch.setattr(core, 'jload', lambda path, default: default)
+    install_managed_dictionary(monkeypatch)
     workbook = openpyxl.Workbook()
     for sheet in [workbook.active, workbook.create_sheet('另一表')]:
         sheet.append(['楼盘', '栋号', '售价'])

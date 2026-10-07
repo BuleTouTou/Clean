@@ -60,6 +60,66 @@ export interface ReportItem { id: number; user_id: number | null; owner: { id: n
 export interface ReportsResponse { items: ReportItem[]; total: number; page: number; pageSize: number; }
 export interface UserInfo { id: number; username: string; name: string; role: "admin" | "user"; mustChangePassword: boolean; isActive: boolean; createdAt: string; }
 
+export interface DictionaryUnitRow { building: string; unit: string | number | null; rawCount: number; sourceFields: Record<string, unknown>; }
+export interface DictionaryHistoryEvent { id?: number | string; action?: string; actor?: string | { name?: string; username?: string }; createdAt?: string | number; created_at?: string | number; before?: unknown; after?: unknown; [key: string]: unknown; }
+export interface DictionaryRecord {
+  id: string; candidateId: string; revision: number; name: string; phase: string; district: string; businessArea: string;
+  sourceAlias: string; extraAliases: string[]; sourceOverride: string | null; effectiveAliases: string[];
+  sourceFields: Record<string, unknown>; active: boolean; rows: DictionaryUnitRow[];
+  buildingCount: number; unitCount: number; rawUnitCount: number; history: DictionaryHistoryEvent[]; dictionaryVersion?: number;
+  warnings?: DictionaryAliasConflict[];
+}
+export interface DictionaryGroup { key: string; name: string; district: string; records: DictionaryRecord[]; }
+export interface DictionaryResponse {
+  items: DictionaryGroup[]; groups?: DictionaryGroup[]; total: number; page: number; pageSize: number; dictionaryVersion: number;
+  counts: { estates: number; buildings: number; units: number; rawUnits: number; unassociated: number };
+  filters: { districts: string[]; businessAreas: string[]; phases: string[] }; unassociated: DictionaryUnitRow[];
+  exactQuery?: boolean; filteredCounts?: { estates: number; buildings: number; units: number };
+}
+export interface DictionaryAliasConflict {
+  key?: string; id?: string; alias?: string; message?: string; name?: string; phase?: string; district?: string;
+  related?: Array<{ id?: string; name?: string; phase?: string; district?: string; businessArea?: string }>;
+  [key: string]: unknown;
+}
+export interface DictionaryImportConflict {
+  id: string; type: string; message: string; estateId?: string; incomingKey?: string;
+  base?: unknown; user?: unknown; incoming?: unknown; extraAliases?: string[]; related?: unknown;
+  name?: string; incomingFields?: Record<string, unknown>; sourceRow?: number; rawCount?: number;
+  sourceOverride?: string | null; updatedBy?: unknown; updatedAt?: string | number; resolved?: boolean;
+}
+export interface DictionaryImportPreview {
+  id: string; baseVersion: number; summary: Record<string, number>; conflicts: DictionaryImportConflict[];
+  changes: Array<Record<string, unknown>>; state: "preview" | "published"; publishedVersion?: number;
+}
+export interface DictionaryResolution { action: "keep_user" | "use_source" | "manual" | "confirm" | "map" | "new"; value?: string; estateId?: string; }
+export interface DictionarySourceVersion {
+  id: number; sourceVersion: number | string; createdAt: string | number; action: string; actor: string | { name?: string; username?: string };
+  counts?: Record<string, number>; current?: boolean; files?: Record<string, { name?: string; sha256?: string; size?: number }>; [key: string]: unknown;
+}
+export class DictionaryRequestError extends Error {
+  constructor(message: string, public status: number, public detail: { latest?: DictionaryRecord; conflicts?: DictionaryAliasConflict[]; [key: string]: unknown } = {}) {
+    super(message); this.name = "DictionaryRequestError";
+  }
+}
+
+async function dictionaryRequest<T>(url: string, options: RequestInit = {}): Promise<T> {
+  try {
+    const { response, data } = await fetchJsonWithProgress(url, {
+      ...options, credentials: "same-origin",
+      headers: options.body instanceof FormData ? options.headers : { "Content-Type": "application/json", ...(options.headers || {}) },
+    }, undefined, 120_000);
+    if (!response.ok) {
+      const detail = typeof data.detail === "object" && data.detail ? data.detail : typeof data.error === "object" && data.error ? data.error : {};
+      throw new DictionaryRequestError(detail.message || (typeof data.error === "string" ? data.error : typeof data.detail === "string" ? data.detail : `请求失败（${response.status}）`), response.status, detail);
+    }
+    return data as T;
+  } catch (error) {
+    const message = connectionError(error);
+    if (message) throw new Error(message);
+    throw error;
+  }
+}
+
 async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
   try {
     const { response, data } = await fetchJsonWithProgress(url, {
@@ -88,6 +148,26 @@ export const api = {
   users: () => request<{ items: UserInfo[] }>("/api/users"),
   createUser: (username: string, name: string, initialPassword: string) => request<{ user: UserInfo }>("/api/users", { method: "POST", body: JSON.stringify({ username, name, initialPassword }) }),
   resetUserPassword: (userId: number, initialPassword: string) => request<{ user: UserInfo }>(`/api/users/${encodeURIComponent(String(userId))}/reset-password`, { method: "POST", body: JSON.stringify({ initialPassword }) }),
+  dictionary: (filters: { q: string; district?: string; businessArea?: string; phase?: string; includeInactive?: boolean; page: number; pageSize: number }) => {
+    const params = new URLSearchParams();
+    Object.entries(filters).forEach(([key, value]) => { if (value !== undefined && value !== "") params.set(key, String(value)); });
+    return dictionaryRequest<DictionaryResponse>(`/api/dictionary?${params}`);
+  },
+  dictionaryRecord: (id: string) => dictionaryRequest<DictionaryRecord>(`/api/dictionary/${encodeURIComponent(id)}`),
+  saveDictionaryAliases: (id: string, body: { revision: number; extraAliases: string[]; sourceOverride: string | null; acknowledgedConflicts?: string[] }) => dictionaryRequest<DictionaryRecord>(`/api/dictionary/${encodeURIComponent(id)}/aliases`, { method: "PUT", body: JSON.stringify(body) }),
+  undoDictionaryAliasChange: (id: string, eventId: string, revision: number, acknowledgedConflicts: string[] = []) => dictionaryRequest<DictionaryRecord>(`/api/dictionary/${encodeURIComponent(id)}/undo/${encodeURIComponent(eventId)}`, { method: "POST", body: JSON.stringify({ revision, acknowledgedConflicts }) }),
+  dictionaryImportPreview: (files: { estateFile?: File; unitFile?: File; useCurrentEstate: boolean; useCurrentUnit: boolean }) => {
+    const body = new FormData();
+    if (files.estateFile) body.append("estateFile", files.estateFile);
+    if (files.unitFile) body.append("unitFile", files.unitFile);
+    body.append("useCurrentEstate", String(files.useCurrentEstate)); body.append("useCurrentUnit", String(files.useCurrentUnit));
+    return dictionaryRequest<DictionaryImportPreview>("/api/dictionary/imports/preview", { method: "POST", body });
+  },
+  publishDictionaryImport: (id: string, baseVersion: number, resolutions: Record<string, DictionaryResolution>) => dictionaryRequest<DictionaryImportPreview>(`/api/dictionary/imports/${encodeURIComponent(id)}/publish`, { method: "POST", body: JSON.stringify({ baseVersion, resolutions }) }),
+  dictionaryImportDetail: (id: string) => dictionaryRequest<DictionaryImportPreview>(`/api/dictionary/imports/${encodeURIComponent(id)}`),
+  refreshDictionaryImport: (id: string) => dictionaryRequest<DictionaryImportPreview>(`/api/dictionary/imports/${encodeURIComponent(id)}/refresh`, { method: "POST" }),
+  dictionaryVersions: () => dictionaryRequest<{ items: DictionarySourceVersion[] }>("/api/dictionary/versions"),
+  restoreDictionaryPreview: (id: number) => dictionaryRequest<DictionaryImportPreview>(`/api/dictionary/versions/${encodeURIComponent(String(id))}/restore-preview`, { method: "POST" }),
   status: () => send<Record<string, unknown>>(generated.getStatus()),
   createTask: (kind: BatchKind) => send<{ taskId: string; headers: string[] }>(generated.createTask({ data: { kind } })),
   upload: uploadFile,

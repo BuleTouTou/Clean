@@ -259,6 +259,23 @@ def load_estates():
     rows=_load_estate_rows(resource_signature(RESOURCES/FILES["estate"]))
     return [dict(zip(("楼盘","别名","行政区","商圈","期名"),row)) for row in rows]
 
+def task_dictionary_snapshot(task):
+    """Pin the effective dictionary when an API cleaning batch first checks it."""
+    if not task.get("managed_dictionary"):
+        # Keep standalone file tools and their existing raw-loader contract.
+        return {"estates":load_estates(),"unit_catalog":load_unit_catalog()}
+    snapshot=task.get("_dictionary_snapshot")
+    if snapshot is None:
+        from .dictionary_service import dictionary_snapshot
+        snapshot=dictionary_snapshot(version=task.get("dictionary_version"))
+        task["_dictionary_snapshot"]=snapshot
+        task["dictionary_version"]=snapshot["version"]
+    return snapshot
+
+def dictionary_version_metadata(task):
+    snapshot=task.get("_dictionary_snapshot",{})
+    return {key:snapshot[key] for key in ("version","sourceVersion","sourceId","aliasRevision") if key in snapshot}
+
 def estate_output_name(estate):
     """模板小区名使用楼盘+期名；楼盘名中的（一区）/（一期）保留文字但去掉括号。"""
     base=str(estate.get("楼盘") or "").strip()
@@ -268,6 +285,7 @@ def estate_output_name(estate):
     return base+phase
 
 def estate_candidate_id(estate):
+    if estate.get("candidate_id"): return estate["candidate_id"]
     identity="\x1f".join(norm(estate.get(key,""),True) for key in ("楼盘","期名","行政区","商圈"))
     return hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20]
 
@@ -315,7 +333,7 @@ def community_decision_key(raw_community, raw_building=""):
 def unique_estates(items):
     unique={}
     for estate in items:
-        prepared=estate if estate.get("candidate_id") else prepare_estate(estate)
+        prepared=estate if estate.get("candidate_id") and estate.get("match_name") else prepare_estate(estate)
         unique.setdefault(prepared["candidate_id"],prepared)
     return list(unique.values())
 
@@ -379,9 +397,9 @@ def building_courtyard_prefixes(buildings):
         if m: prefixes.add(m.group(1))
     return prefixes
 
-def community_building_prefix(raw_community, estate, unit_index):
+def community_building_prefix(raw_community, estate, unit_index, catalog=None):
     """仅当小区尾部的“几号院”确实出现在该楼盘栋座字典中时才拆出。"""
-    buildings=unit_index.get(estate.get("楼盘",""),{})
+    buildings=phase_building_index(estate,catalog) if catalog is not None and estate.get("stable_id") else unit_index.get(estate.get("楼盘",""),{})
     for prefix in sorted(building_courtyard_prefixes(buildings),key=len,reverse=True):
         for estate_name in estate_match_names(estate):
             if estate_norm(estate_name+prefix,True)==estate_norm(raw_community,True): return prefix
@@ -395,14 +413,16 @@ def merge_building_prefix(prefix, raw_building):
     return prefix+raw_building
 
 def building_decision_key(estate, raw_building):
-    return estate_output_name(estate)+"|"+str(raw_building or "").strip()
+    key=estate_output_name(estate)+"|"+str(raw_building or "").strip()
+    return key+"|"+estate["stable_id"] if estate.get("stable_id") else key
 
 def estate_review(task, progress=None):
     def report(stage, completed, total):
         if progress: progress(stage,completed,total)
 
     report("正在加载楼盘字典",0,1)
-    mapping=task["mapping"]; rows=task["rows"]; estates=[prepare_estate(estate) for estate in load_estates()]; unit_catalog=load_unit_catalog(); unit_index=unit_catalog["by_estate"]; rules=jload(RULES_FILE,{})
+    dictionary=task_dictionary_snapshot(task)
+    mapping=task["mapping"]; rows=task["rows"]; estates=[prepare_estate(estate) for estate in dictionary["estates"]]; unit_catalog=dictionary["unit_catalog"]; unit_index=unit_catalog["by_estate"]; rules=jload(RULES_FILE,{})
     src_by_target={}
     for src,tgts in mapping.items():
         for t in (tgts if isinstance(tgts,list) else [tgts]):
@@ -414,19 +434,21 @@ def estate_review(task, progress=None):
     # 名称、别名和院号组合只准备一次，后续各栋座共享这份只读名称索引。
     exact={}; compact={}; name_profiles=[]; courtyard_prefixes={}; prefix_by_names={}; building_identities={}
     def names_key(estate):
-        return estate["楼盘"],estate.get("期名",""),estate.get("别名","")
+        return estate.get("stable_id",""),estate["楼盘"],estate.get("期名",""),estate.get("别名","")
     for e in estates:
         base_names=estate_match_names(e)
-        if e["楼盘"] not in courtyard_prefixes:
-            courtyard_prefixes[e["楼盘"]]=sorted(building_courtyard_prefixes(unit_index.get(e["楼盘"],{})),key=len,reverse=True)
+        prefix_identity=e.get("stable_id") or e["楼盘"]
+        if prefix_identity not in courtyard_prefixes:
+            buildings=phase_building_index(e,unit_catalog) if e.get("stable_id") else unit_index.get(e["楼盘"],{})
+            courtyard_prefixes[prefix_identity]=sorted(building_courtyard_prefixes(buildings),key=len,reverse=True)
         names=set(base_names); prefix_lookup={}
-        for prefix in courtyard_prefixes[e["楼盘"]]:
+        for prefix in courtyard_prefixes[prefix_identity]:
             for name in base_names:
                 combined=name+prefix
                 names.add(combined)
                 prefix_lookup.setdefault(estate_norm(combined,True),prefix)
         prefix_by_names[names_key(e)]=prefix_lookup
-        building_identities[names_key(e)]=(estate_norm(e["楼盘"],True),estate_norm(e.get("期名",""),True))
+        building_identities[names_key(e)]=e.get("stable_id") or (estate_norm(e["楼盘"],True),estate_norm(e.get("期名",""),True))
         normalized_names=set()
         for name in names:
             name_exact=estate_norm(name); name_compact=estate_norm(name,True)
@@ -552,7 +574,7 @@ def dictionary_candidate_reviews(reviews, estates, catalog):
     for review in reviews:
         candidates=[]
         for estate in estates:
-            prefix=community_building_prefix(review["raw"],estate,catalog["by_estate"])
+            prefix=community_building_prefix(review["raw"],estate,catalog["by_estate"],catalog)
             candidates.append({**candidate_for_building(estate,review.get("rawBuilding",""),catalog),"community_building_prefix":prefix})
         result.append({**review,"candidates":candidates})
     return result
@@ -562,12 +584,13 @@ def search_estate_dictionary(task, group_key, query, page=1, page_size=20):
     reviews=estate_group_reviews(task,group_key)
     needle=estate_norm(query,True)
     if not needle: return {"items":[],"total":0,"page":page,"pageSize":page_size}
+    dictionary=task_dictionary_snapshot(task)
     estates=[]
-    for estate in unique_estates(load_estates()):
+    for estate in unique_estates(dictionary["estates"]):
         names=[estate_norm(name,True) for name in estate_match_names(estate)]
         if any(needle in name for name in names):
             estates.append({**estate,"score":1.0 if needle in names else .5})
-    groups=group_estate_reviews(dictionary_candidate_reviews(reviews,estates,load_unit_catalog()))
+    groups=group_estate_reviews(dictionary_candidate_reviews(reviews,estates,dictionary["unit_catalog"]))
     candidates=groups[0]["candidates"]
     start=(page-1)*page_size
     return {"items":candidates[start:start+page_size],"total":len(candidates),"page":page,"pageSize":page_size}
@@ -575,9 +598,10 @@ def search_estate_dictionary(task, group_key, query, page=1, page_size=20):
 
 def add_estate_dictionary_candidate(task, group_key, candidate_id):
     reviews=estate_group_reviews(task,group_key)
-    estate=next((item for item in unique_estates(load_estates()) if item["candidate_id"]==candidate_id),None)
+    dictionary=task_dictionary_snapshot(task)
+    estate=next((item for item in unique_estates(dictionary["estates"]) if item["candidate_id"]==candidate_id),None)
     if estate is None: raise ValueError("楼盘字典候选无效")
-    prepared=dictionary_candidate_reviews(reviews,[{**estate,"score":0.0}],load_unit_catalog())
+    prepared=dictionary_candidate_reviews(reviews,[{**estate,"score":0.0}],dictionary["unit_catalog"])
     for review,extra in zip(reviews,prepared):
         if not any(item["candidate_id"]==candidate_id for item in review["candidates"]):
             review["candidates"].extend(extra["candidates"])
@@ -679,6 +703,8 @@ def load_unit_index():
 
 def phase_building_index(estate, catalog=None):
     catalog=catalog or load_unit_catalog(); estate_key=estate_norm(estate.get("楼盘",""),True); phase_key=estate_norm(estate.get("期名",""),True)
+    if estate.get("stable_id") and "by_identity" in catalog:
+        return catalog["by_identity"].get(estate["stable_id"],{})
     phase_index=catalog["by_estate_phase"].get((estate_key,phase_key),{})
     return phase_index or catalog["by_estate_norm"].get(estate_key,{})
 
@@ -686,6 +712,20 @@ def estate_building_compatibility(estate, raw_building, catalog=None):
     raw=str(raw_building or "").strip()
     if not raw: return {"state":"unknown","matchedBuildings":[],"phases":[]}
     catalog=catalog or load_unit_catalog(); estate_key=estate_norm(estate.get("楼盘",""),True); phase_key=estate_norm(estate.get("期名",""),True)
+    if estate.get("stable_id") and "by_identity" in catalog:
+        phase_buildings=catalog["by_identity"].get(estate["stable_id"],{})
+        matches=matching_buildings(raw,phase_buildings)
+        if not matches: return {"state":"incompatible" if phase_buildings else "unknown","matchedBuildings":[],"phases":[]}
+        # Only strictly related estate records contribute phase ambiguity.
+        compatible=set()
+        identity=(estate.get("楼盘"),estate.get("行政区"),estate.get("商圈"))
+        for sibling in catalog.get("identity_groups",{}).get(identity,catalog.get("identity_estates",[])):
+            if (sibling.get("楼盘"),sibling.get("行政区"),sibling.get("商圈"))!=(estate.get("楼盘"),estate.get("行政区"),estate.get("商圈")): continue
+            if sibling.get("期名") and matching_buildings(raw,catalog["by_identity"].get(sibling["stable_id"],{})):
+                compatible.add(sibling["期名"])
+        phase=str(estate.get("期名") or "")
+        state="unique" if (not compatible or compatible=={phase}) else "compatible" if phase else "unknown"
+        return {"state":state,"matchedBuildings":matches,"phases":sorted(compatible)}
     base_buildings=catalog["by_estate_norm"].get(estate_key,{})
     base_matches=matching_buildings(raw,base_buildings)
     if not base_matches: return {"state":"incompatible","matchedBuildings":[],"phases":[]}
@@ -753,7 +793,7 @@ def confirmed_estates(task, selected=None, selection_methods=None):
     return decisions
 
 def building_review(task, estate_selected, selection_methods=None):
-    decisions=confirmed_estates(task,estate_selected,selection_methods); catalog=load_unit_catalog(); src_by_target={}
+    decisions=confirmed_estates(task,estate_selected,selection_methods); catalog=task_dictionary_snapshot(task)["unit_catalog"]; src_by_target={}
     for src,tgts in task["mapping"].items():
         for t in (tgts if isinstance(tgts,list) else [tgts]):
             if t and t!="__ignore__": src_by_target.setdefault(t,[]).append(src)
@@ -762,36 +802,38 @@ def building_review(task, estate_selected, selection_methods=None):
         raw_build=" ".join(str(row.get(s) or "").strip() for s in building_sources).strip()
         raw_comm=" ".join(str(row.get(s) or "").strip() for s in community_sources).strip(); decision=decisions.get(community_decision_key(raw_comm,raw_build),decisions.get(raw_comm))
         if decision and (raw_build or building_sources):
-            estate_info=decision["estate"]; estate=estate_info["楼盘"]; display=estate_output_name(estate_info); raw_build=merge_building_prefix(decision.get("community_building_prefix"),raw_build); groups.setdefault((estate,display,estate_info.get("期名",""),raw_build),[]).append(row["_row"])
+            estate_info=decision["estate"]; estate=estate_info["楼盘"]; display=estate_output_name(estate_info); raw_build=merge_building_prefix(decision.get("community_building_prefix"),raw_build); groups.setdefault((estate,display,estate_info.get("期名",""),estate_info.get("stable_id",""),raw_build),[]).append(row["_row"])
         elif decision and decision.get("community_building_prefix"):
-            estate_info=decision["estate"]; estate=estate_info["楼盘"]; display=estate_output_name(estate_info); raw_build=decision["community_building_prefix"]; groups.setdefault((estate,display,estate_info.get("期名",""),raw_build),[]).append(row["_row"])
+            estate_info=decision["estate"]; estate=estate_info["楼盘"]; display=estate_output_name(estate_info); raw_build=decision["community_building_prefix"]; groups.setdefault((estate,display,estate_info.get("期名",""),estate_info.get("stable_id",""),raw_build),[]).append(row["_row"])
     previous={item["key"]:item for item in task.get("building_reviews",[])}
     # 样式参考使用严格的楼盘/期名范围，不能复用匹配索引的跨期回退。
     style_catalogs={}; covered={}
-    for estate,display,phase,raw in groups:
-        identity=(estate,display,phase)
+    for estate,display,phase,stable_id,raw in groups:
+        identity=(estate,display,phase,stable_id)
         if identity not in style_catalogs:
-            style_catalogs[identity]=catalog["by_estate_phase"].get((estate_norm(estate,True),estate_norm(phase,True)),{})
+            style_catalogs[identity]=catalog["by_identity"].get(stable_id,{}) if stable_id and "by_identity" in catalog else catalog["by_estate_phase"].get((estate_norm(estate,True),estate_norm(phase,True)),{})
         dictionary=style_catalogs[identity]
         matches=matching_buildings(raw,dictionary)
-        saved=previous.get(display+"|"+raw,{})
+        review_key=building_decision_key({"楼盘":estate,"期名":phase,"stable_id":stable_id},raw)
+        saved=previous.get(review_key,previous.get(display+"|"+raw,{}))
         if saved.get("selectionKind")=="dictionary" and saved.get("selected") in dictionary:
             covered.setdefault(identity,set()).add(saved["selected"])
         elif len(matches)==1:
             covered.setdefault(identity,set()).add(matches[0])
     styles={identity:building_style_reference(covered.get(identity) or dictionary,"本批次同楼盘同一期名已覆盖" if covered.get(identity) else "同楼盘同一期名字典") for identity,dictionary in style_catalogs.items()}
     reviews=[]
-    for (estate,display,phase,raw),rownums in groups.items():
-        buildings=list(phase_building_index({"楼盘":estate,"期名":phase},catalog))
+    for (estate,display,phase,stable_id,raw),rownums in groups.items():
+        buildings=list(phase_building_index({"楼盘":estate,"期名":phase,"stable_id":stable_id},catalog))
         candidates=matching_buildings(raw,buildings)
-        saved=previous.get(display+"|"+raw,{})
+        review_key=building_decision_key({"楼盘":estate,"期名":phase,"stable_id":stable_id},raw)
+        saved=previous.get(review_key,previous.get(display+"|"+raw,{}))
         saved_custom=saved.get("selectionKind")=="custom" and saved.get("confirmed") and bool(saved.get("selected"))
         if len(candidates)==1 and not saved_custom: continue
         allow_custom=not candidates or bool(saved_custom)
         if not candidates:
             candidates=[b for _,b in sorted(((SequenceMatcher(None,norm(raw,True),norm(b,True)).ratio(),b) for b in buildings),reverse=True)[:8]]
-        style=styles[(estate,display,phase)]
-        item={"key":display+"|"+raw,"estate":display,"base_estate":estate,"raw":raw,"rows":rownums,"candidates":candidates,"reason":"栋座未覆盖，待确认" if allow_custom else "多个候选，待确认","suggested":suggest_building_name(raw,style["suffix"]) if allow_custom else "","suggestionBasis":style["basis"] if allow_custom else "","allowCustom":allow_custom,"selected":"","selectionKind":"","confirmed":False}
+        style=styles[(estate,display,phase,stable_id)]
+        item={"key":review_key,"estate":display,"base_estate":estate,"raw":raw,"rows":rownums,"candidates":candidates,"reason":"栋座未覆盖，待确认" if allow_custom else "多个候选，待确认","suggested":suggest_building_name(raw,style["suffix"]) if allow_custom else "","suggestionBasis":style["basis"] if allow_custom else "","allowCustom":allow_custom,"selected":"","selectionKind":"","confirmed":False}
         mode=saved.get("selectionKind") or ("dictionary" if saved.get("selected") else "")
         if (mode=="custom" and allow_custom and saved.get("selected")) or (mode=="dictionary" and saved.get("selected") in candidates) or mode=="unmatched":
             item.update(selected=saved.get("selected",""),selectionKind=mode,confirmed=True)
@@ -874,6 +916,7 @@ def rule_snapshot(task):
     ]
     return {
         "版本": RULE_VERSION,
+        "楼盘字典版本": dictionary_version_metadata(task),
         "来源结构": task.get("source_key", ""),
         "字段映射": task.get("mapping", {}),
         "小区匹配": estate_rules,
@@ -899,7 +942,7 @@ def build_output(task, clean_only=False):
             if t and t!="__ignore__": src_by_target.setdefault(t,[]).append(s)
     decisions=confirmed_estates(task)
     building_manual={x["key"]:x for x in task.get("building_reviews",[])}
-    audit=[]; exceptions=[]; output=[]; now=utc_now_iso(); unit_catalog=load_unit_catalog()
+    audit=[]; exceptions=[]; output=[]; now=utc_now_iso(); unit_catalog=task_dictionary_snapshot(task)["unit_catalog"]
     community_sources=src_by_target.get("小区",[])
     for source in task["rows"]:
         record={h:"" for h in headers}
@@ -994,6 +1037,7 @@ def build_output(task, clean_only=False):
         "阻断异常数量": len(exceptions),
         "审计记录数": len(audit),
         "规则版本": RULE_VERSION,
+        "楼盘字典版本": dictionary_version_metadata(task),
         "完成时间": utc_now_iso(),
         "清洗规则": rule_snapshot(task),
         "异常详情": exceptions,

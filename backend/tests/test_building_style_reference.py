@@ -8,13 +8,14 @@ from fastapi.testclient import TestClient
 
 from backend import core
 from backend.app import app
-from backend.tests.test_estate_phase_review import estate, task, unit_catalog
+from backend.tests.test_estate_phase_review import estate, install_managed_dictionary, task, unit_catalog
 
 
 def prepare(monkeypatch, dictionary, buildings, phase='一期'):
     monkeypatch.setattr(core, 'load_estates', lambda: [estate(phase)])
     monkeypatch.setattr(core, 'load_unit_catalog', lambda: unit_catalog(dictionary))
     monkeypatch.setattr(core, 'jload', lambda path, default: default)
+    install_managed_dictionary(monkeypatch)
     current = task(*buildings)
     core.estate_review(current)
     choices = {item['key']: item['candidates'][0]['candidate_id'] for item in current['estate_reviews']}

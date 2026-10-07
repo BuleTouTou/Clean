@@ -7,7 +7,7 @@ import openpyxl
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import core
+from backend import core, dictionary_service
 from backend.app import app
 
 
@@ -53,6 +53,14 @@ def install_dictionary(monkeypatch: pytest.MonkeyPatch, catalog: dict) -> None:
     monkeypatch.setattr(core, "load_estates", lambda: [estate("一期"), estate("二期")])
     monkeypatch.setattr(core, "load_unit_catalog", lambda: catalog)
     monkeypatch.setattr(core, "jload", lambda _path, default: default)
+    install_managed_dictionary(monkeypatch)
+
+
+def install_managed_dictionary(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Use the same example data at the managed API snapshot boundary."""
+    monkeypatch.setattr(dictionary_service, "dictionary_snapshot", lambda version=None: {
+        "version": 1, "estates": core.load_estates(), "unit_catalog": core.load_unit_catalog(),
+    })
 
 
 def test_buildings_split_same_community_into_unique_phases(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -115,6 +115,8 @@ def test_custom_result_does_not_become_global_dictionary_rule(monkeypatch):
 
 
 def test_api_saved_review_export_and_history(monkeypatch):
+    # Exercise pre-existing tasks with the original unit rules.
+    monkeypatch.setenv("UNIT_RULES_ENABLED", "false")
     install_dictionary(monkeypatch, unit_catalog([('幸福里', '一期', '1号楼', '1单元')]))
     workbook = openpyxl.Workbook()
     sheet = workbook.active

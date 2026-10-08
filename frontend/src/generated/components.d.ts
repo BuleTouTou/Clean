@@ -5,7 +5,7 @@
 /* oxlint-disable */
 /* oxcformat-ignore */
 /**
- * 房源数据清洗工具 - version 0.2.14
+ * 房源数据清洗工具 - version 0.2.17
  *
  * 本地运行的北京房源数据清洗服务
  *
@@ -56,6 +56,32 @@ export interface ActionRequest {
 
   idempotencyKey?: string;
 }
+export interface AliasRequest {
+  /**
+   * Revision
+   * ---
+   */
+
+  revision: number;
+  /**
+   * Extraaliases
+   * ---
+   */
+
+  extraAliases: string[];
+  /**
+   * Sourceoverride
+   * ---
+   */
+
+  sourceOverride: string | null;
+  /**
+   * Acknowledgedconflicts
+   * ---
+   */
+
+  acknowledgedConflicts?: string[];
+}
 export interface ArtifactView {
   /**
    * Id
@@ -97,6 +123,32 @@ export interface Backend__phone_api__ExportRequest {
    */
 
   status?: string;
+}
+export interface Body_dictionaryImportPreview {
+  /**
+   * Estatefile
+   * ---
+   */
+
+  estateFile?: string | null;
+  /**
+   * Unitfile
+   * ---
+   */
+
+  unitFile?: string | null;
+  /**
+   * Usecurrentestate
+   * ---
+   */
+
+  useCurrentEstate?: boolean;
+  /**
+   * Usecurrentunit
+   * ---
+   */
+
+  useCurrentUnit?: boolean;
 }
 export interface Body_phoneUpload {
   /**
@@ -800,6 +852,20 @@ export interface ProviderSettingsView {
 
   transmission: string;
 }
+export interface PublishRequest {
+  /**
+   * Baseversion
+   * ---
+   */
+
+  baseVersion: number;
+  /**
+   * Resolutions
+   * ---
+   */
+
+  resolutions?: Record<string, Resolution>;
+}
 export interface ResetPasswordRequest {
   /**
    * Initialpassword
@@ -807,6 +873,26 @@ export interface ResetPasswordRequest {
    */
 
   initialPassword: string;
+}
+export interface Resolution {
+  /**
+   * Action
+   * ---
+   */
+
+  action: 'keep_user' | 'use_source' | 'manual' | 'confirm' | 'map' | 'new';
+  /**
+   * Value
+   * ---
+   */
+
+  value?: string | null;
+  /**
+   * Estateid
+   * ---
+   */
+
+  estateId?: string | null;
 }
 export interface Results {
   /**
@@ -1225,6 +1311,555 @@ export interface TaskView {
    */
 
   completedRows: number;
+}
+export interface UndoRequest {
+  /**
+   * Revision
+   * ---
+   */
+
+  revision: number;
+  /**
+   * Acknowledgedconflicts
+   * ---
+   */
+
+  acknowledgedConflicts?: string[];
+}
+export interface UnitConfirmation {
+  /**
+   * Mode
+   * ---
+   */
+
+  mode: 'dictionary' | 'manual' | 'unmatched';
+  /**
+   * Value
+   * ---
+   */
+
+  value?: string;
+  /**
+   * Evidence
+   * ---
+   */
+
+  evidence?: string;
+}
+export interface UnitConfirmationRequest {
+  /**
+   * Revision
+   * ---
+   */
+
+  revision: number;
+  /**
+   * Changes
+   * ---
+   */
+
+  changes: Record<string, UnitConfirmation>;
+}
+export interface UnitConfirmationResult {
+  /**
+   * Revision
+   * ---
+   */
+
+  revision: number;
+  /**
+   * UnitSummary
+   * ---
+   */
+
+  summary: UnitSummary;
+}
+export interface UnitDictionaryRefresh {
+  /**
+   * Changed
+   * ---
+   */
+
+  changed: boolean;
+}
+export interface UnitJobStatus {
+  /**
+   * State
+   * ---
+   */
+
+  state: 'idle' | 'queued' | 'processing' | 'complete' | 'failed';
+  /**
+   * Stage
+   * ---
+   */
+
+  stage?: string;
+  /**
+   * Completed
+   * ---
+   */
+
+  completed?: number;
+  /**
+   * Total
+   * ---
+   */
+
+  total?: number;
+  /**
+   * Error
+   * ---
+   */
+
+  error?: string | null;
+  summary?: UnitSummary | null;
+}
+export interface UnitReviewDetail {
+  /**
+   * Key
+   * ---
+   */
+
+  key: string;
+  /**
+   * Rawcommunity
+   * ---
+   */
+
+  rawCommunity: string;
+  /**
+   * Rawbuilding
+   * ---
+   */
+
+  rawBuilding: string;
+  /**
+   * Building
+   * ---
+   */
+
+  building: string;
+  /**
+   * Estate
+   * ---
+   */
+
+  estate: string;
+  /**
+   * Phase
+   * ---
+   */
+
+  phase: string;
+  /**
+   * Estateid
+   * ---
+   */
+
+  estateId: string;
+  /**
+   * Rawunit
+   * ---
+   */
+
+  rawUnit: string;
+  /**
+   * Normalized
+   * ---
+   */
+
+  normalized: string;
+  /**
+   * Suggested
+   * ---
+   */
+
+  suggested: string;
+  /**
+   * Final
+   * ---
+   */
+
+  final: string;
+  /**
+   * Formatstatus
+   * ---
+   */
+
+  formatStatus: string;
+  /**
+   * Coverage
+   * ---
+   */
+
+  coverage: 'covered' | 'uncovered';
+  /**
+   * Status
+   * ---
+   */
+
+  status: 'auto' | 'manual' | 'pending' | 'unmatched';
+  /**
+   * Rule
+   * ---
+   */
+
+  rule: string;
+  /**
+   * Basis
+   * ---
+   */
+
+  basis: string;
+  /**
+   * Candidates
+   * ---
+   */
+
+  candidates: string[];
+  /**
+   * Dictionaryunits
+   * ---
+   */
+
+  dictionaryUnits: string[];
+  /**
+   * Sourceunits
+   * ---
+   */
+
+  sourceUnits: string[];
+  /**
+   * Sourceunitcount
+   * ---
+   */
+
+  sourceUnitCount: number;
+  /**
+   * Unknowncount
+   * ---
+   */
+
+  unknownCount: number;
+  /**
+   * Rowcount
+   * ---
+   */
+
+  rowCount: number;
+  /**
+   * Buildingissues
+   * ---
+   */
+
+  buildingIssues: string[];
+  /**
+   * Issues
+   * ---
+   */
+
+  issues: string[];
+  /**
+   * Confirmed
+   * ---
+   */
+
+  confirmed: boolean;
+  /**
+   * Mode
+   * ---
+   */
+
+  mode: string;
+  /**
+   * Evidence
+   * ---
+   */
+
+  evidence: string;
+  /**
+   * Actor
+   * ---
+   */
+
+  actor?: string;
+  /**
+   * Confirmedat
+   * ---
+   */
+
+  confirmedAt?: string;
+  /**
+   * Rows
+   * ---
+   */
+
+  rows: number[];
+  /**
+   * Sourcerows
+   * ---
+   */
+
+  sourceRows: number[];
+}
+export interface UnitReviewItem {
+  /**
+   * Key
+   * ---
+   */
+
+  key: string;
+  /**
+   * Rawcommunity
+   * ---
+   */
+
+  rawCommunity: string;
+  /**
+   * Rawbuilding
+   * ---
+   */
+
+  rawBuilding: string;
+  /**
+   * Building
+   * ---
+   */
+
+  building: string;
+  /**
+   * Estate
+   * ---
+   */
+
+  estate: string;
+  /**
+   * Phase
+   * ---
+   */
+
+  phase: string;
+  /**
+   * Estateid
+   * ---
+   */
+
+  estateId: string;
+  /**
+   * Rawunit
+   * ---
+   */
+
+  rawUnit: string;
+  /**
+   * Normalized
+   * ---
+   */
+
+  normalized: string;
+  /**
+   * Suggested
+   * ---
+   */
+
+  suggested: string;
+  /**
+   * Final
+   * ---
+   */
+
+  final: string;
+  /**
+   * Formatstatus
+   * ---
+   */
+
+  formatStatus: string;
+  /**
+   * Coverage
+   * ---
+   */
+
+  coverage: 'covered' | 'uncovered';
+  /**
+   * Status
+   * ---
+   */
+
+  status: 'auto' | 'manual' | 'pending' | 'unmatched';
+  /**
+   * Rule
+   * ---
+   */
+
+  rule: string;
+  /**
+   * Basis
+   * ---
+   */
+
+  basis: string;
+  /**
+   * Candidates
+   * ---
+   */
+
+  candidates: string[];
+  /**
+   * Dictionaryunits
+   * ---
+   */
+
+  dictionaryUnits: string[];
+  /**
+   * Sourceunits
+   * ---
+   */
+
+  sourceUnits: string[];
+  /**
+   * Sourceunitcount
+   * ---
+   */
+
+  sourceUnitCount: number;
+  /**
+   * Unknowncount
+   * ---
+   */
+
+  unknownCount: number;
+  /**
+   * Rowcount
+   * ---
+   */
+
+  rowCount: number;
+  /**
+   * Buildingissues
+   * ---
+   */
+
+  buildingIssues: string[];
+  /**
+   * Issues
+   * ---
+   */
+
+  issues: string[];
+  /**
+   * Confirmed
+   * ---
+   */
+
+  confirmed: boolean;
+  /**
+   * Mode
+   * ---
+   */
+
+  mode: string;
+  /**
+   * Evidence
+   * ---
+   */
+
+  evidence: string;
+  /**
+   * Actor
+   * ---
+   */
+
+  actor?: string;
+  /**
+   * Confirmedat
+   * ---
+   */
+
+  confirmedAt?: string;
+}
+export interface UnitReviewPage {
+  /**
+   * Items
+   * ---
+   */
+
+  items: UnitReviewItem[];
+  /**
+   * Total
+   * ---
+   */
+
+  total: number;
+  /**
+   * Page
+   * ---
+   */
+
+  page: number;
+  /**
+   * Pagesize
+   * ---
+   */
+
+  pageSize: number;
+  /**
+   * Revision
+   * ---
+   */
+
+  revision: number;
+  /**
+   * UnitSummary
+   * ---
+   */
+
+  summary: UnitSummary;
+}
+export interface UnitSummary {
+  /**
+   * Auto
+   * ---
+   */
+
+  auto: number;
+  /**
+   * Manual
+   * ---
+   */
+
+  manual: number;
+  /**
+   * Unverified
+   * ---
+   */
+
+  unverified: number;
+  /**
+   * Totalrows
+   * ---
+   */
+
+  totalRows: number;
+  /**
+   * Totalgroups
+   * ---
+   */
+
+  totalGroups: number;
+  /**
+   * Dictionaryversion
+   * ---
+   */
+
+  dictionaryVersion: Record<string, any>;
+  /**
+   * Ruleversion
+   * ---
+   */
+
+  ruleVersion: string;
 }
 export interface VerificationRequest {
   /**

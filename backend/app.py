@@ -105,7 +105,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="房源数据清洗工具",
-    version="0.2.16",
+    version="0.2.17",
     description="本地运行的北京房源数据清洗服务",
     lifespan=lifespan,
 )
@@ -331,11 +331,12 @@ def create_task(body: TaskRequest, user: User = Depends(ready_user)) -> dict[str
             "username": user.username,
             "kind": body.kind,
             "managed_dictionary": True,
+            **({"unit_rules_version": "1.0"} if body.kind == "sale" and os.getenv("UNIT_RULES_ENABLED", "true").lower() in {"true", "1", "yes"} else {}),
             "started": legacy.utc_now_iso(),
             "entrust_date": str(date.today()),
             "template_signature": info["signature"],
         }
-        return {"taskId": task_id, "headers": info["headers"]}
+        return {"taskId": task_id, "headers": info["headers"], "unitRulesEnabled": bool(legacy.TASKS[task_id].get("unit_rules_version"))}
     except Exception as exc:
         fail(exc)
 
@@ -452,7 +453,7 @@ def mapping_status(task_id: str, restore: bool = False, user: User = Depends(rea
             result = mapping_jobs.status(task)
             if restore:
                 result["workflow"] = {
-                    "kind": task["kind"], "entrustDate": task["entrust_date"],
+                    "kind": task["kind"], "entrustDate": task["entrust_date"], "unitRulesEnabled": bool(task.get("unit_rules_version")),
                     "originalName": task.get("original_name", ""), "sheets": task.get("sheets", []),
                     "sheet": task.get("sheet", ""), "headerRow": task.get("header_row", 1),
                     "sheetResult": task.get("sheet_result"), "mapping": task.get("mapping", {}),
@@ -543,6 +544,8 @@ def get_building_review(task_id: str, user: User = Depends(ready_user)) -> dict[
                 "entrustDate": task["entrust_date"],
                 "workflow": workflow,
                 "lastExport": task.get("last_export"),
+                "unitRulesEnabled": bool(task.get("unit_rules_version")),
+                "unitAnalysisReady": bool(task.get("unit_analysis")),
             }
     except Exception as exc:
         fail(exc)
@@ -568,6 +571,8 @@ def download(token: str, _admin: User = Depends(admin_user)) -> FileResponse | R
 
 from .phone_api import router as phone_router
 app.include_router(phone_router(ready_user, admin_user))
+from .unit_api import router as unit_router
+app.include_router(unit_router(ready_user))
 from .dictionary_api import router as dictionary_router
 app.include_router(dictionary_router(ready_user, admin_user))
 

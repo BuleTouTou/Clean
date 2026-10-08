@@ -1,4 +1,6 @@
 import * as generated from "./generated/services/general";
+import type { UnitJobStatus, UnitReviewPage, UnitReviewDetail, UnitConfirmationRequest, UnitConfirmationResult } from "./generated/components";
+export type { UnitReviewItem, UnitReviewDetail, UnitSummary, UnitConfirmation } from "./generated/components";
 import { uploadFile } from "./upload";
 import { connectionError, fetchJsonWithProgress } from "./response";
 
@@ -169,7 +171,7 @@ export const api = {
   dictionaryVersions: () => dictionaryRequest<{ items: DictionarySourceVersion[] }>("/api/dictionary/versions"),
   restoreDictionaryPreview: (id: number) => dictionaryRequest<DictionaryImportPreview>(`/api/dictionary/versions/${encodeURIComponent(String(id))}/restore-preview`, { method: "POST" }),
   status: () => send<Record<string, unknown>>(generated.getStatus()),
-  createTask: (kind: BatchKind) => send<{ taskId: string; headers: string[] }>(generated.createTask({ data: { kind } })),
+  createTask: (kind: BatchKind) => send<{ taskId: string; headers: string[]; unitRulesEnabled?: boolean }>(generated.createTask({ data: { kind } })),
   upload: uploadFile,
   selectSheet: (taskId: string, sheet: SheetInfo) => send<SelectSheetResponse>(generated.selectSheet({ data: { taskId, sheet: sheet.name, headerRow: sheet.headerRow } })),
   mapping: (taskId: string, mapping: Record<string, string>) => send<MappingResponse>(generated.saveMapping({ params: {}, data: { taskId, mapping } })),
@@ -177,8 +179,14 @@ export const api = {
   addEstateCandidate: (taskId: string, groupKey: string, candidateId: string) => request<{ group: EstateReviewGroup }>(`/api/tasks/${encodeURIComponent(taskId)}/estate-candidates`, { method: "POST", body: JSON.stringify({ groupKey, candidateId }) }),
   review: (taskId: string, selected: Record<string, string>, entrustDate: string, selectionMethods: Record<string, EstateSelectionMethod> = {}) => send<{ ok: boolean }>(generated.reviewEstate({ data: { taskId, selected, selectionMethods, entrustDate } })),
   buildingReview: (taskId: string, selected: Record<string, string>, selectionMethods: Record<string, EstateSelectionMethod> = {}) => send<BuildingReviewResponse>(generated.reviewBuilding({ data: { taskId, selected, selectionMethods } })),
-  savedBuildingReview: (taskId: string) => request<BuildingReviewResponse & { kind: BatchKind; entrustDate: string; workflow?: ReviewWorkflow; lastExport?: ExportResponse | null }>(`/api/tasks/${encodeURIComponent(taskId)}/building-review`),
+  savedBuildingReview: (taskId: string) => request<BuildingReviewResponse & { kind: BatchKind; entrustDate: string; workflow?: ReviewWorkflow; lastExport?: ExportResponse | null; unitRulesEnabled?: boolean; unitAnalysisReady?: boolean }>(`/api/tasks/${encodeURIComponent(taskId)}/building-review`),
   buildingConfirm: (taskId: string, selected: Record<string, string>, entrustDate: string, buildingSelectionKinds: Record<string, BuildingSelectionKind>) => send<{ ok: boolean }>(generated.confirmBuilding({ data: { taskId, selected, entrustDate, buildingSelectionKinds } })),
+  analyzeUnits: (taskId: string) => send<UnitJobStatus>(generated.analyzeUnits({ pathParams: { task_id: taskId } })),
+  unitStatus: (taskId: string) => send<UnitJobStatus>(generated.getUnitAnalysisStatus({ pathParams: { task_id: taskId }, cacheFor: 0 })),
+  refreshUnitDictionary: (taskId: string) => send<{ changed: boolean }>(generated.refreshUnitDictionary({ pathParams: { task_id: taskId } })),
+  unitReview: (taskId: string, q: string, state: "pending" | "auto" | "manual" | "all", page: number) => send<UnitReviewPage>(generated.getUnitReview({ pathParams: { task_id: taskId }, params: { q, state, page, pageSize: 20 }, cacheFor: 0 })),
+  unitDetail: (taskId: string, key: string) => send<UnitReviewDetail>(generated.getUnitReviewDetail({ pathParams: { task_id: taskId, key }, cacheFor: 0 })),
+  confirmUnits: (taskId: string, data: UnitConfirmationRequest) => send<UnitConfirmationResult>(generated.confirmUnits({ pathParams: { task_id: taskId }, data })),
   export: (taskId: string, cleanOnly: boolean) => send<ExportResponse>(generated.exportTask({ data: { taskId, cleanOnly } })),
   reports: (page: number, pageSize: number, kind?: BatchKind, ownerSearch?: string) => send<ReportsResponse>(generated.listReports({ params: { page, pageSize, ...(kind ? { kind } : {}), ...(ownerSearch ? { ownerSearch } : {}) } })),
 };

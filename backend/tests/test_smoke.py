@@ -80,7 +80,9 @@ def main():
         source.unlink(missing_ok=True)
 
 
-def test_smoke():
+def test_smoke(monkeypatch):
+    # Preserve the original workflow; new unit analysis has separate end-to-end coverage.
+    monkeypatch.setenv("UNIT_RULES_ENABLED", "false")
     main()
 
 

@@ -55,6 +55,8 @@ def test_manual_batch_allows_uncovered_and_keeps_building_confirmation(monkeypat
 
 
 def test_restore_and_revisit_preserve_confirmed_results_even_after_source_cleanup(monkeypatch):
+    # Exercise pre-existing tasks with the original unit rules.
+    monkeypatch.setenv("UNIT_RULES_ENABLED", "false")
     with TestClient(app) as client:
         tid, _, mapping, selected, methods, _ = prepare_review(client, monkeypatch)
         reviews = client.post('/api/building-review', json={'taskId': tid, 'selected': selected, 'selectionMethods': methods}).json()['reviews']

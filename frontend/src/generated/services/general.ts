@@ -5,7 +5,7 @@
 /* oxlint-disable */
 /* oxcformat-ignore */
 /**
- * 房源数据清洗工具 - version 0.2.14
+ * 房源数据清洗工具 - version 0.2.17
  *
  * 本地运行的北京房源数据清洗服务
  *
@@ -1273,6 +1273,652 @@ export function downloadFile<Config extends Alova2MethodConfig<null> & downloadF
     config
   );
   return alovaInstance.Request<ExtractResponded<Config, 'downloadFile', null>>({
+    ...mergedConfig,
+    url,
+    data,
+    method: 'GET'
+  });
+}
+
+interface analyzeUnitsExtraConfig {
+  pathParams: {
+    /**
+     * Task Id
+     * ---
+     */
+
+    task_id: string;
+  };
+}
+/**
+ * ---
+ *
+ * [POST] Start
+ *
+ * **path:** /api/tasks/{task_id}/unit-analysis
+ *
+ * ---
+ *
+ * **Path Parameters**
+ * ```ts
+ * type PathParameters = {
+ *   // [title] Task Id
+ *   task_id: string
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Response**
+ * ```ts
+ * type Response = {
+ *   // [title] State
+ *   state: "idle" | "queued" | "processing" | "complete" | "failed"
+ *   // [title] Stage
+ *   stage?: string
+ *   // [title] Completed
+ *   completed?: number
+ *   // [title] Total
+ *   total?: number
+ *   // [title] Error
+ *   error?: string | null
+ *   // [params1] start
+ *   // [title] UnitSummary
+ *   // [params1] end
+ *   summary?: {
+ *     // [title] Auto
+ *     auto: number
+ *     // [title] Manual
+ *     manual: number
+ *     // [title] Unverified
+ *     unverified: number
+ *     // [title] Totalrows
+ *     totalRows: number
+ *     // [title] Totalgroups
+ *     totalGroups: number
+ *     // [title] Dictionaryversion
+ *     dictionaryVersion: Record<string, any>
+ *     // [title] Ruleversion
+ *     ruleVersion: string
+ *   } | null
+ * }
+ * ```
+ *
+ */
+export function analyzeUnits<Config extends Alova2MethodConfig<ComponentTypes.UnitJobStatus> & analyzeUnitsExtraConfig>(
+  config: Config
+): Alova2Method<ExtractResponded<Config, 'analyzeUnits', ComponentTypes.UnitJobStatus>> {
+  const { url, data, mergedConfig } = buildPayload(
+    '/api/tasks/{task_id}/unit-analysis',
+    generalDefaultConfig,
+    analyzeUnits.name,
+    config
+  );
+  return alovaInstance.Request<ExtractResponded<Config, 'analyzeUnits', ComponentTypes.UnitJobStatus>>({
+    ...mergedConfig,
+    url,
+    data,
+    method: 'POST'
+  });
+}
+
+interface getUnitAnalysisStatusExtraConfig {
+  pathParams: {
+    /**
+     * Task Id
+     * ---
+     */
+
+    task_id: string;
+  };
+}
+/**
+ * ---
+ *
+ * [GET] Status
+ *
+ * **path:** /api/tasks/{task_id}/unit-analysis
+ *
+ * ---
+ *
+ * **Path Parameters**
+ * ```ts
+ * type PathParameters = {
+ *   // [title] Task Id
+ *   task_id: string
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Response**
+ * ```ts
+ * type Response = {
+ *   // [title] State
+ *   state: "idle" | "queued" | "processing" | "complete" | "failed"
+ *   // [title] Stage
+ *   stage?: string
+ *   // [title] Completed
+ *   completed?: number
+ *   // [title] Total
+ *   total?: number
+ *   // [title] Error
+ *   error?: string | null
+ *   // [params1] start
+ *   // [title] UnitSummary
+ *   // [params1] end
+ *   summary?: {
+ *     // [title] Auto
+ *     auto: number
+ *     // [title] Manual
+ *     manual: number
+ *     // [title] Unverified
+ *     unverified: number
+ *     // [title] Totalrows
+ *     totalRows: number
+ *     // [title] Totalgroups
+ *     totalGroups: number
+ *     // [title] Dictionaryversion
+ *     dictionaryVersion: Record<string, any>
+ *     // [title] Ruleversion
+ *     ruleVersion: string
+ *   } | null
+ * }
+ * ```
+ *
+ */
+export function getUnitAnalysisStatus<
+  Config extends Alova2MethodConfig<ComponentTypes.UnitJobStatus> & getUnitAnalysisStatusExtraConfig
+>(config: Config): Alova2Method<ExtractResponded<Config, 'getUnitAnalysisStatus', ComponentTypes.UnitJobStatus>> {
+  const { url, data, mergedConfig } = buildPayload(
+    '/api/tasks/{task_id}/unit-analysis',
+    generalDefaultConfig,
+    getUnitAnalysisStatus.name,
+    config
+  );
+  return alovaInstance.Request<ExtractResponded<Config, 'getUnitAnalysisStatus', ComponentTypes.UnitJobStatus>>({
+    ...mergedConfig,
+    url,
+    data,
+    method: 'GET'
+  });
+}
+
+interface refreshUnitDictionaryExtraConfig {
+  pathParams: {
+    /**
+     * Task Id
+     * ---
+     */
+
+    task_id: string;
+  };
+}
+/**
+ * ---
+ *
+ * [POST] Refresh
+ *
+ * **path:** /api/tasks/{task_id}/unit-dictionary-refresh
+ *
+ * ---
+ *
+ * **Path Parameters**
+ * ```ts
+ * type PathParameters = {
+ *   // [title] Task Id
+ *   task_id: string
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Response**
+ * ```ts
+ * type Response = {
+ *   // [title] Changed
+ *   changed: boolean
+ * }
+ * ```
+ *
+ */
+export function refreshUnitDictionary<
+  Config extends Alova2MethodConfig<ComponentTypes.UnitDictionaryRefresh> & refreshUnitDictionaryExtraConfig
+>(
+  config: Config
+): Alova2Method<ExtractResponded<Config, 'refreshUnitDictionary', ComponentTypes.UnitDictionaryRefresh>> {
+  const { url, data, mergedConfig } = buildPayload(
+    '/api/tasks/{task_id}/unit-dictionary-refresh',
+    generalDefaultConfig,
+    refreshUnitDictionary.name,
+    config
+  );
+  return alovaInstance.Request<ExtractResponded<Config, 'refreshUnitDictionary', ComponentTypes.UnitDictionaryRefresh>>(
+    {
+      ...mergedConfig,
+      url,
+      data,
+      method: 'POST'
+    }
+  );
+}
+
+interface getUnitReviewExtraConfig {
+  pathParams: {
+    /**
+     * Task Id
+     * ---
+     */
+
+    task_id: string;
+  };
+  params: {
+    /**
+     * Q
+     * ---
+     */
+
+    q?: string;
+    /**
+     * State
+     * ---
+     */
+
+    state?: 'pending' | 'auto' | 'manual' | 'all';
+    /**
+     * Page
+     * ---
+     */
+
+    page?: number;
+    /**
+     * Pagesize
+     * ---
+     */
+
+    pageSize?: number;
+  };
+}
+/**
+ * ---
+ *
+ * [GET] Page
+ *
+ * **path:** /api/tasks/{task_id}/unit-review
+ *
+ * ---
+ *
+ * **Path Parameters**
+ * ```ts
+ * type PathParameters = {
+ *   // [title] Task Id
+ *   task_id: string
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Query Parameters**
+ * ```ts
+ * type QueryParameters = {
+ *   // [title] Q
+ *   q?: string
+ *   // [title] State
+ *   state?: "pending" | "auto" | "manual" | "all"
+ *   // [title] Page
+ *   page?: number
+ *   // [title] Pagesize
+ *   pageSize?: number
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Response**
+ * ```ts
+ * type Response = {
+ *   // [title] Items
+ *   // [items] start
+ *   // [title] UnitReviewItem
+ *   // [items] end
+ *   items: Array<{
+ *     // [title] Key
+ *     key: string
+ *     // [title] Rawcommunity
+ *     rawCommunity: string
+ *     // [title] Rawbuilding
+ *     rawBuilding: string
+ *     // [title] Building
+ *     building: string
+ *     // [title] Estate
+ *     estate: string
+ *     // [title] Phase
+ *     phase: string
+ *     // [title] Estateid
+ *     estateId: string
+ *     // [title] Rawunit
+ *     rawUnit: string
+ *     // [title] Normalized
+ *     normalized: string
+ *     // [title] Suggested
+ *     suggested: string
+ *     // [title] Final
+ *     "final": string
+ *     // [title] Formatstatus
+ *     formatStatus: string
+ *     // [title] Coverage
+ *     coverage: "covered" | "uncovered"
+ *     // [title] Status
+ *     status: "auto" | "manual" | "pending" | "unmatched"
+ *     // [title] Rule
+ *     rule: string
+ *     // [title] Basis
+ *     basis: string
+ *     // [title] Candidates
+ *     // [items] start
+ *     // [items] end
+ *     candidates: string[]
+ *     // [title] Dictionaryunits
+ *     // [items] start
+ *     // [items] end
+ *     dictionaryUnits: string[]
+ *     // [title] Sourceunits
+ *     // [items] start
+ *     // [items] end
+ *     sourceUnits: string[]
+ *     // [title] Sourceunitcount
+ *     sourceUnitCount: number
+ *     // [title] Unknowncount
+ *     unknownCount: number
+ *     // [title] Rowcount
+ *     rowCount: number
+ *     // [title] Buildingissues
+ *     // [items] start
+ *     // [items] end
+ *     buildingIssues: string[]
+ *     // [title] Issues
+ *     // [items] start
+ *     // [items] end
+ *     issues: string[]
+ *     // [title] Confirmed
+ *     confirmed: boolean
+ *     // [title] Mode
+ *     mode: string
+ *     // [title] Evidence
+ *     evidence: string
+ *     // [title] Actor
+ *     actor?: string
+ *     // [title] Confirmedat
+ *     confirmedAt?: string
+ *   }>
+ *   // [title] Total
+ *   total: number
+ *   // [title] Page
+ *   page: number
+ *   // [title] Pagesize
+ *   pageSize: number
+ *   // [title] Revision
+ *   revision: number
+ *   // [title] UnitSummary
+ *   summary: {
+ *     // [title] Auto
+ *     auto: number
+ *     // [title] Manual
+ *     manual: number
+ *     // [title] Unverified
+ *     unverified: number
+ *     // [title] Totalrows
+ *     totalRows: number
+ *     // [title] Totalgroups
+ *     totalGroups: number
+ *     // [title] Dictionaryversion
+ *     dictionaryVersion: Record<string, any>
+ *     // [title] Ruleversion
+ *     ruleVersion: string
+ *   }
+ * }
+ * ```
+ *
+ */
+export function getUnitReview<
+  Config extends Alova2MethodConfig<ComponentTypes.UnitReviewPage> & getUnitReviewExtraConfig
+>(config: Config): Alova2Method<ExtractResponded<Config, 'getUnitReview', ComponentTypes.UnitReviewPage>> {
+  const { url, data, mergedConfig } = buildPayload(
+    '/api/tasks/{task_id}/unit-review',
+    generalDefaultConfig,
+    getUnitReview.name,
+    config
+  );
+  return alovaInstance.Request<ExtractResponded<Config, 'getUnitReview', ComponentTypes.UnitReviewPage>>({
+    ...mergedConfig,
+    url,
+    data,
+    method: 'GET'
+  });
+}
+
+interface confirmUnitsExtraConfig {
+  pathParams: {
+    /**
+     * Task Id
+     * ---
+     */
+
+    task_id: string;
+  };
+  data: ComponentTypes.UnitConfirmationRequest;
+}
+/**
+ * ---
+ *
+ * [PUT] Confirm
+ *
+ * **path:** /api/tasks/{task_id}/unit-review
+ *
+ * ---
+ *
+ * **Path Parameters**
+ * ```ts
+ * type PathParameters = {
+ *   // [title] Task Id
+ *   task_id: string
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **RequestBody**
+ * ```ts
+ * type RequestBody = {
+ *   // [title] Revision
+ *   revision: number
+ *   // [title] Changes
+ *   changes: Record<string, {
+ *     // [title] Mode
+ *     mode: "dictionary" | "manual" | "unmatched"
+ *     // [title] Value
+ *     value?: string
+ *     // [title] Evidence
+ *     evidence?: string
+ *   }>
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Response**
+ * ```ts
+ * type Response = {
+ *   // [title] Revision
+ *   revision: number
+ *   // [title] UnitSummary
+ *   summary: {
+ *     // [title] Auto
+ *     auto: number
+ *     // [title] Manual
+ *     manual: number
+ *     // [title] Unverified
+ *     unverified: number
+ *     // [title] Totalrows
+ *     totalRows: number
+ *     // [title] Totalgroups
+ *     totalGroups: number
+ *     // [title] Dictionaryversion
+ *     dictionaryVersion: Record<string, any>
+ *     // [title] Ruleversion
+ *     ruleVersion: string
+ *   }
+ * }
+ * ```
+ *
+ */
+export function confirmUnits<
+  Config extends Alova2MethodConfig<ComponentTypes.UnitConfirmationResult> & confirmUnitsExtraConfig
+>(config: Config): Alova2Method<ExtractResponded<Config, 'confirmUnits', ComponentTypes.UnitConfirmationResult>> {
+  const { url, data, mergedConfig } = buildPayload(
+    '/api/tasks/{task_id}/unit-review',
+    generalDefaultConfig,
+    confirmUnits.name,
+    config
+  );
+  return alovaInstance.Request<ExtractResponded<Config, 'confirmUnits', ComponentTypes.UnitConfirmationResult>>({
+    ...mergedConfig,
+    url,
+    data,
+    method: 'PUT'
+  });
+}
+
+interface getUnitReviewDetailExtraConfig {
+  pathParams: {
+    /**
+     * Task Id
+     * ---
+     */
+
+    task_id: string;
+    /**
+     * Key
+     * ---
+     */
+
+    key: string;
+  };
+}
+/**
+ * ---
+ *
+ * [GET] Detail
+ *
+ * **path:** /api/tasks/{task_id}/unit-review/{key}
+ *
+ * ---
+ *
+ * **Path Parameters**
+ * ```ts
+ * type PathParameters = {
+ *   // [title] Task Id
+ *   task_id: string
+ *   // [title] Key
+ *   key: string
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Response**
+ * ```ts
+ * type Response = {
+ *   // [title] Key
+ *   key: string
+ *   // [title] Rawcommunity
+ *   rawCommunity: string
+ *   // [title] Rawbuilding
+ *   rawBuilding: string
+ *   // [title] Building
+ *   building: string
+ *   // [title] Estate
+ *   estate: string
+ *   // [title] Phase
+ *   phase: string
+ *   // [title] Estateid
+ *   estateId: string
+ *   // [title] Rawunit
+ *   rawUnit: string
+ *   // [title] Normalized
+ *   normalized: string
+ *   // [title] Suggested
+ *   suggested: string
+ *   // [title] Final
+ *   "final": string
+ *   // [title] Formatstatus
+ *   formatStatus: string
+ *   // [title] Coverage
+ *   coverage: "covered" | "uncovered"
+ *   // [title] Status
+ *   status: "auto" | "manual" | "pending" | "unmatched"
+ *   // [title] Rule
+ *   rule: string
+ *   // [title] Basis
+ *   basis: string
+ *   // [title] Candidates
+ *   // [items] start
+ *   // [items] end
+ *   candidates: string[]
+ *   // [title] Dictionaryunits
+ *   // [items] start
+ *   // [items] end
+ *   dictionaryUnits: string[]
+ *   // [title] Sourceunits
+ *   // [items] start
+ *   // [items] end
+ *   sourceUnits: string[]
+ *   // [title] Sourceunitcount
+ *   sourceUnitCount: number
+ *   // [title] Unknowncount
+ *   unknownCount: number
+ *   // [title] Rowcount
+ *   rowCount: number
+ *   // [title] Buildingissues
+ *   // [items] start
+ *   // [items] end
+ *   buildingIssues: string[]
+ *   // [title] Issues
+ *   // [items] start
+ *   // [items] end
+ *   issues: string[]
+ *   // [title] Confirmed
+ *   confirmed: boolean
+ *   // [title] Mode
+ *   mode: string
+ *   // [title] Evidence
+ *   evidence: string
+ *   // [title] Actor
+ *   actor?: string
+ *   // [title] Confirmedat
+ *   confirmedAt?: string
+ *   // [title] Rows
+ *   // [items] start
+ *   // [items] end
+ *   rows: number[]
+ *   // [title] Sourcerows
+ *   // [items] start
+ *   // [items] end
+ *   sourceRows: number[]
+ * }
+ * ```
+ *
+ */
+export function getUnitReviewDetail<
+  Config extends Alova2MethodConfig<ComponentTypes.UnitReviewDetail> & getUnitReviewDetailExtraConfig
+>(config: Config): Alova2Method<ExtractResponded<Config, 'getUnitReviewDetail', ComponentTypes.UnitReviewDetail>> {
+  const { url, data, mergedConfig } = buildPayload(
+    '/api/tasks/{task_id}/unit-review/{key}',
+    generalDefaultConfig,
+    getUnitReviewDetail.name,
+    config
+  );
+  return alovaInstance.Request<ExtractResponded<Config, 'getUnitReviewDetail', ComponentTypes.UnitReviewDetail>>({
     ...mergedConfig,
     url,
     data,

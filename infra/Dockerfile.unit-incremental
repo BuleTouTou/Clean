@@ -1,0 +1,5 @@
+# Preserve deployed dictionary, OSS adapter and provider runtime. No migrations.
+ARG BASE_IMAGE=housing-cleaner:v0.2.16-cards-oss
+FROM ${BASE_IMAGE}
+COPY backend/app.py backend/core.py backend/mapping_jobs.py backend/legacy_task_proxy.py backend/unit_rules.py backend/unit_service.py backend/unit_api.py /app/backend/
+COPY frontend/dist/ /app/frontend/dist/

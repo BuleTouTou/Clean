@@ -94,7 +94,7 @@ def test_old_and_new_task_paths_keep_queries_and_cookies():
     seen = {}
 
     async def old(request):
-        seen.update(url=request.url, cookie=request.headers.get('cookie'), marker=request.headers.get('x-clean-legacy-forwarded'))
+        seen.update(url=request.url, cookie=request.headers.get('cookie'), marker=request.headers.get('x-clean-legacy-forwarded-v2'))
         return httpx.Response(200, stream=Chunks([b'old-result']))
 
     app, transport = middleware(old)
@@ -260,3 +260,25 @@ def test_json_task_id_cannot_inject_upstream_path():
     events, _ = invoke(app, '/api/review', method='POST', parts=[body])
     assert events[0]['status'] == 209
     assert not transport.calls
+
+
+@pytest.mark.parametrize("header", [b"x-clean-legacy-forwarded-v2", b"x-clean-legacy-forwarded"])
+def test_both_proxy_generations_reject_a_returned_marker(header):
+    app, transport = middleware()
+    events, _ = invoke(app, '/api/tasks/old123/mapping', headers=[(header, b'1')])
+    assert events[0]['status'] == 508
+    assert not transport.calls
+
+
+def test_generation_marker_allows_retained_v16_to_relay_once():
+    async def retained(request):
+        # v0.2.16 recognizes only the first-generation marker. It is allowed
+        # to pass this request on to v0.2.15, without replaying a mutation.
+        assert request.headers.get('x-clean-legacy-forwarded') is None
+        assert request.headers['x-clean-legacy-forwarded-v2'] == '1'
+        assert json.loads(await request.aread()) == {"taskId": "old123"}
+        return httpx.Response(200, stream=Chunks([b'{"ok":true}']))
+    app, transport = middleware(retained)
+    events, _ = invoke(app, '/api/export', method='POST', parts=[b'{"taskId":"old123"}'])
+    assert events[0]['status'] == 200
+    assert len(transport.calls) == 1

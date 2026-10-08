@@ -5,7 +5,7 @@
 /* oxlint-disable */
 /* oxcformat-ignore */
 /**
- * 房源数据清洗工具 - version 0.2.14
+ * 房源数据清洗工具 - version 0.2.17
  *
  * 本地运行的北京房源数据清洗服务
  *
@@ -47,6 +47,7 @@ export function buildPayload(url: string, defaultConfig: Record<string, any>, ap
 export type ServicesMap = {
   general: typeof import('./services/general');
   phoneDetection: typeof import('./services/phoneDetection');
+  estateDictionary: typeof import('./services/estateDictionary');
 };
 
 export function setMethodDefaultConfig<

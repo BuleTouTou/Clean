@@ -19,7 +19,7 @@ ERROR_MESSAGE = "楼盘检查失败，请重新点击确认映射；若仍失败
 PENDING = {"queued", "processing"}
 UPLOAD_PENDING = {"receiving", "queued", "processing"}
 RESULT_KEYS = ("estate_auto", "estate_reviews", "estate_review_groups", "mapping_errors")
-DOWNSTREAM_KEYS = (*RESULT_KEYS, "building_reviews", "last_export")
+DOWNSTREAM_KEYS = (*RESULT_KEYS, "building_reviews", "unit_analysis", "unit_confirmations", "unit_job", "unit_exports", "last_export")
 
 
 class MappingJobError(RuntimeError):
@@ -40,6 +40,8 @@ class Job:
 
 
 def _assert_input_available(task: dict) -> None:
+    if task.get("_unit_running"):
+        raise MappingJobError("单元正在分析，请等待完成后再操作", 409)
     if task.get("_mapping_input_change"):
         raise MappingJobError("当前批次正在读取或更新，请等待完成后重试", 409)
     if task.get("upload_status", {}).get("state") in UPLOAD_PENDING:

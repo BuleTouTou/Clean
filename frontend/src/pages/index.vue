@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { connectionError } from "../response";
+import UnitReview from "../components/UnitReview.vue";
 import EstateDictionarySearch from "../components/EstateDictionarySearch.vue";
 import { checkMapping, recoverMappingStatus, waitForMapping } from "../mapping";
 import { pollUpload } from "../upload";
@@ -47,6 +48,9 @@ const estateSnapshot = ref<string | null>(null);
 const originalName = ref("");
 const sourceAvailable = ref(false);
 const taskId = ref("");
+const unitRulesEnabled = ref(false);
+const unitSummary = ref<import("../api").UnitSummary | null>(null);
+const unitBlocked = ref(false);
 const step = ref(1);
 const busy = ref(false);
 const uploadStage = ref("");
@@ -111,6 +115,8 @@ function resetTask() {
   sessionStorage.removeItem(REVIEW_TASK_KEY);
   uploadError.value = "";
   taskId.value = "";
+  unitRulesEnabled.value = false;
+  unitSummary.value = null;
   step.value = 1;
   file.value = null;
   sheets.value = [];
@@ -162,6 +168,7 @@ function clearReviews() {
 }
 
 function goBack() {
+  if (unitBlocked.value) { message.warning("请先保存或放弃单元修改，并等待当前操作完成"); return; }
   if (!busy.value && !exportResult.value && step.value > 1) step.value -= 1;
 }
 
@@ -189,6 +196,7 @@ async function createTask() {
     resetTask();
     activeKind.value = kind.value;
     taskId.value = result.taskId;
+    unitRulesEnabled.value = !!result.unitRulesEnabled;
     step.value = 2;
     message.success("清洗任务已创建");
   } catch (error: unknown) {
@@ -210,7 +218,7 @@ async function upload() {
   sourceAvailable.value = false;
   clearReviews();
   uploadError.value = "";
-  sessionStorage.setItem(UPLOAD_TASK_KEY, JSON.stringify({ id: taskId.value, kind: activeKind.value, name: file.value.name }));
+  sessionStorage.setItem(UPLOAD_TASK_KEY, JSON.stringify({ id: taskId.value, kind: activeKind.value, name: file.value.name, unitRulesEnabled: unitRulesEnabled.value }));
   uploadCanResume.value = true;
   uploadController = new AbortController();
   try {
@@ -488,8 +496,9 @@ onMounted(async () => {
     }
     entrustDate.value = new Date(`${result.entrustDate}T12:00:00`).getTime();
     loadBuildingReviews(result.reviews);
+    unitRulesEnabled.value = !!result.unitRulesEnabled;
     exportResult.value = result.lastExport ?? null;
-    step.value = result.lastExport ? 6 : 5;
+    step.value = result.lastExport ? (unitRulesEnabled.value ? 7 : 6) : result.unitAnalysisReady ? 6 : 5;
   } catch (error: unknown) {
     sessionStorage.removeItem(REVIEW_TASK_KEY);
     const mappingId = sessionStorage.getItem(MAPPING_TASK_KEY);
@@ -502,7 +511,7 @@ onMounted(async () => {
 
 async function restoreUpload() {
   if (busy.value) return;
-  let saved: { id: string; kind: BatchKind; name: string };
+  let saved: { id: string; kind: BatchKind; name: string; unitRulesEnabled?: boolean };
   try {
     saved = JSON.parse(sessionStorage.getItem(UPLOAD_TASK_KEY) || "null");
     if (!saved?.id || !["sale", "rent"].includes(saved.kind) || !saved.name) throw new Error("invalid upload context");
@@ -514,6 +523,7 @@ async function restoreUpload() {
   taskId.value = saved.id;
   kind.value = saved.kind;
   activeKind.value = saved.kind;
+  unitRulesEnabled.value = !!saved.unitRulesEnabled;
   step.value = 2;
   uploadError.value = "";
   uploadCanResume.value = true;
@@ -553,6 +563,7 @@ async function restoreMapping(savedId: string) {
     taskId.value = savedId;
     kind.value = workflow.kind;
     activeKind.value = workflow.kind;
+    unitRulesEnabled.value = !!workflow.unitRulesEnabled;
     sheets.value = workflow.sheets;
     originalName.value = workflow.originalName;
     sourceAvailable.value = workflow.sourceAvailable;
@@ -595,6 +606,7 @@ async function confirmBuilding() {
     });
     loadBuildingReviews((await api.savedBuildingReview(taskId.value)).reviews);
     exportResult.value = null;
+    unitSummary.value = null;
     step.value = 6;
   } catch (error: unknown) {
     message.error(errorMessage(error));
@@ -813,13 +825,16 @@ async function exportFile(cleanOnly: boolean) {
       </div>
       <div class="mt-6 flex items-center justify-end gap-3">
         <span class="text-sm text-slate-500">{{ pendingBuildingCount() }} 项待确认</span>
-        <n-button type="primary" :disabled="!!pendingBuildingCount()" @click="confirmBuilding">保存确认并进入导出</n-button>
+        <n-button type="primary" :disabled="!!pendingBuildingCount()" @click="confirmBuilding">保存确认并{{ unitRulesEnabled ? "核对单元" : "进入导出" }}</n-button>
       </div>
     </n-card>
 
+    <UnitReview v-else-if="step === 6 && unitRulesEnabled" :task-id="taskId" @blocked="value => unitBlocked = value" @refresh="() => restoreMapping(taskId)" @complete="summary => { unitSummary = summary; step = 7; }" />
+
     <n-card v-else title="导出结果" class="shadow-sm">
-      <n-result v-if="!exportResult" status="info" title="清洗已完成" description="请选择导出方式" />
-      <div v-else class="mb-5 rounded-lg bg-emerald-50 p-4 text-emerald-800">
+      <n-result v-if="!exportResult" status="info" title="复核流程已完成" description="请选择导出方式，未解决问题保留为异常" />
+      <n-alert v-if="unitSummary && !exportResult" class="mb-4">单元核验：自动通过 {{ unitSummary.auto }} 行，人工核实 {{ unitSummary.manual }} 行，仍未核验 {{ unitSummary.unverified }} 行。</n-alert>
+      <div v-if="exportResult" class="mb-5 rounded-lg bg-emerald-50 p-4 text-emerald-800">
         已生成 {{ exportResult.report?.最终输出记录数 }} 条记录，阻断异常 {{ exportResult.report?.阻断异常数量 }} 条。
       </div>
       <div class="flex justify-end">

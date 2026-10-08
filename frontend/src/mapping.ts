@@ -19,6 +19,7 @@ export interface MappingStatus {
     sheetResult: SelectSheetResponse | null;
     mapping: Record<string, string>;
     sourceAvailable: boolean;
+    unitRulesEnabled?: boolean;
   };
 }
 

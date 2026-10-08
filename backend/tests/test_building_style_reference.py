@@ -95,6 +95,8 @@ def test_preserve_identity_and_manual_override_when_reference_changes(monkeypatc
 
 
 def test_api_thirteen_building_export(monkeypatch):
+    # Exercise pre-existing tasks with the original unit rules.
+    monkeypatch.setenv("UNIT_RULES_ENABLED", "false")
     prepare(monkeypatch, records('1幢', '2幢', '3幢'), [])
     workbook = openpyxl.Workbook()
     sheet = workbook.active

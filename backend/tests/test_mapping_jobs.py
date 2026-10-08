@@ -195,7 +195,7 @@ def test_status_restore_and_both_submit_modes_check_ownership(monkeypatch, tmp_p
         assert client.post("/api/mapping", json={"taskId": task_id, "mapping": MAPPING}).status_code == 200
         status = client.get(f"/api/tasks/{task_id}/mapping?restore=true").json()
         assert status["workflow"] == {
-            "kind": "sale", "entrustDate": core.TASKS[task_id]["entrust_date"], "originalName": "测试.xlsx",
+            "kind": "sale", "entrustDate": core.TASKS[task_id]["entrust_date"], "originalName": "测试.xlsx", "unitRulesEnabled": True,
             "sheets": [{"name": "Sheet"}], "sheet": "Sheet", "headerRow": 1,
             "sheetResult": {"rows": 1, "headers": ["楼盘", "栋号"]}, "mapping": MAPPING, "sourceAvailable": True,
         }

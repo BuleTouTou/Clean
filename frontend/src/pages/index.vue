@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { connectionError } from "../response";
-import UnitReview from "../components/UnitReview.vue";
+import UnitAnalysis from "../components/UnitAnalysis.vue";
 import EstateDictionarySearch from "../components/EstateDictionarySearch.vue";
 import { checkMapping, recoverMappingStatus, waitForMapping } from "../mapping";
 import { pollUpload } from "../upload";
@@ -168,7 +168,7 @@ function clearReviews() {
 }
 
 function goBack() {
-  if (unitBlocked.value) { message.warning("请先保存或放弃单元修改，并等待当前操作完成"); return; }
+  if (unitBlocked.value) { message.warning("请等待单元自动处理完成"); return; }
   if (!busy.value && !exportResult.value && step.value > 1) step.value -= 1;
 }
 
@@ -825,15 +825,15 @@ async function exportFile(cleanOnly: boolean) {
       </div>
       <div class="mt-6 flex items-center justify-end gap-3">
         <span class="text-sm text-slate-500">{{ pendingBuildingCount() }} 项待确认</span>
-        <n-button type="primary" :disabled="!!pendingBuildingCount()" @click="confirmBuilding">保存确认并{{ unitRulesEnabled ? "核对单元" : "进入导出" }}</n-button>
+        <n-button type="primary" :disabled="!!pendingBuildingCount()" @click="confirmBuilding">保存确认并进入导出</n-button>
       </div>
     </n-card>
 
-    <UnitReview v-else-if="step === 6 && unitRulesEnabled" :task-id="taskId" @blocked="value => unitBlocked = value" @refresh="() => restoreMapping(taskId)" @complete="summary => { unitSummary = summary; step = 7; }" />
+    <UnitAnalysis v-else-if="step === 6 && unitRulesEnabled" :key="taskId" :task-id="taskId" @blocked="value => unitBlocked = value" @complete="summary => { unitSummary = summary; step = 7; }" />
 
     <n-card v-else title="导出结果" class="shadow-sm">
       <n-result v-if="!exportResult" status="info" title="复核流程已完成" description="请选择导出方式，未解决问题保留为异常" />
-      <n-alert v-if="unitSummary && !exportResult" class="mb-4">单元核验：自动通过 {{ unitSummary.auto }} 行，人工核实 {{ unitSummary.manual }} 行，仍未核验 {{ unitSummary.unverified }} 行。</n-alert>
+      <n-alert v-if="unitSummary && !exportResult" class="mb-4">单元自动处理：通过 {{ unitSummary.auto }} 行，人工核实 {{ unitSummary.manual }} 行，保留异常 {{ unitSummary.unverified }} 行，无需逐项确认。</n-alert>
       <div v-if="exportResult" class="mb-5 rounded-lg bg-emerald-50 p-4 text-emerald-800">
         已生成 {{ exportResult.report?.最终输出记录数 }} 条记录，阻断异常 {{ exportResult.report?.阻断异常数量 }} 条。
       </div>

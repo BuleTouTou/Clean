@@ -1,6 +1,6 @@
 """Personnel APIs use account ownership for groups and task ownership for review."""
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import quote
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
@@ -47,6 +47,14 @@ class ReplaceBody(Body):
 class ExportRolesBody(Body):
     analysisVersion: int=Field(ge=1)
     cleanOnly: bool=False
+    requestKey: str=Field(min_length=1,max_length=80)
+
+class BatchReplaceBody(Body):
+    groupKeys: list[Annotated[str, Field(min_length=1,max_length=300)]] = Field(min_length=1,max_length=200)
+    targetKey: str=Field(min_length=1,max_length=50)
+    analysisVersion: int=Field(ge=1)
+    revision: int=Field(ge=1)
+    persist: bool=True
     requestKey: str=Field(min_length=1,max_length=80)
 
 def safe(fn,*args,**kwargs):
@@ -120,7 +128,7 @@ def router(ready_user,owned_task):
             return safe(service.task_result,task)
 
     @routes.get('/api/tasks/{task_id}/roles')
-    def result(task_id: str,q: str=Query('',max_length=100),pending: bool=False,page: int=Query(1,ge=1),pageSize: int=Query(20,ge=1,le=50),user: User=Depends(ready_user)):
+    def result(task_id: str,q: str=Query('',max_length=100),pending: bool=True,page: int=Query(1,ge=1),pageSize: int=Query(20,ge=1,le=50),user: User=Depends(ready_user)):
         task=owned_task(task_id,user)
         with mapping_jobs.result_operation(task):
             return safe(service.task_result,task,q,pending,page,pageSize)
@@ -136,6 +144,13 @@ def router(ready_user,owned_task):
         task=owned_task(task_id,user)
         with mapping_jobs.result_operation(task):
             return safe(service.replace_task,task,user,body.groupKey,body.targetKey,body.analysisVersion,body.revision,body.persist,body.requestKey,body.confirm)
+
+    @routes.post('/api/tasks/{task_id}/roles/replace-batch')
+    def replace_batch(task_id: str,body: BatchReplaceBody,user: User=Depends(ready_user)):
+        task=owned_task(task_id,user)
+        with mapping_jobs.result_operation(task):
+            return safe(service.replace_many,task,user,body.groupKeys,body.targetKey,body.analysisVersion,
+                        body.revision,body.persist,body.requestKey)
 
     @routes.post('/api/tasks/{task_id}/roles/export')
     def export_roles(task_id: str,body: ExportRolesBody,user: User=Depends(ready_user)):

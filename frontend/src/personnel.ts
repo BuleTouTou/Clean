@@ -11,9 +11,11 @@ export interface PersonnelGroup {
 }
 export interface PersonnelUpload { id: string; name: string; kind: string; headerRow: number; sheets: { name: string; headers: string[]; rows: number; hidden: boolean }[] }
 export interface RolePosition { row: number; sheet: string; houseId: string; estate: string; role: string; original: Record<string,string>; final: Record<string,string|number|null>; status: string; issues: string[]; method: string }
-export interface RoleGroup { key: string; name: string; sourceId: string; identityConflict: boolean; roles: string[]; positions: number; houseCount: number; estateCount: number; issues: string[]; records: RolePosition[]; target: string|null; statuses: string[]; needsAssignment?: boolean }
-export interface RoleAnalysis { groups: RoleGroup[]; total: number; page: number; pageSize: number; groupId: string|null; groupName: string|null; revision: number|null; analysisVersion: number; counts: Record<string,number>; missingRoster: boolean; missingDepartments: boolean; export?: ExportResponse|null }
+export interface RoleGroup { key: string; name: string; sourceId: string; identityConflict: boolean; roles: string[]; positions: number; houseCount: number; estateCount: number; issues: string[]; records: RolePosition[]; target: string|null; statuses: string[]; needsAssignment?: boolean; needsAction?: boolean }
+export interface RoleAnalysis { groups: RoleGroup[]; total: number; page: number; pageSize: number; groupId: string|null; groupName: string|null; revision: number|null; analysisVersion: number; counts: Record<string,number>; missingRoster: boolean; missingDepartments: boolean; departmentGaps?: string[]; export?: ExportResponse|null }
 export interface Replacement { groupKey: string; targetKey: string; analysisVersion: number; revision: number; persist: boolean; confirm: boolean; requestKey: string }
+export interface BatchReplacement { groupKeys: string[]; targetKey: string; analysisVersion: number; revision: number; persist: boolean; requestKey: string }
+export type BatchReplacementResult = RoleAnalysis & { affectedHouses: number; affectedPositions: number; affectedNames: number };
 export async function personnelRequest<T>(url: string, options: RequestInit = {}): Promise<T> {
   try {
     const { response, data } = await fetchJsonWithProgress(url, { ...options, credentials: 'same-origin', headers: options.body instanceof FormData ? options.headers : { 'Content-Type': 'application/json', ...options.headers } }, undefined, 120_000);
@@ -34,8 +36,9 @@ export const personnel = {
   rule: (id: string, body: unknown) => personnelRequest<PersonnelGroup>(`/api/personnel/groups/${id}/rules`, json(body,'PUT')),
   prepare: (task: string) => personnelRequest<RoleAnalysis>(`/api/tasks/${task}/roles/prepare`, json({})),
   analyze: (task: string, groupId?: string, revision?: number) => personnelRequest<RoleAnalysis>(`/api/tasks/${task}/roles/analyze`, json({ groupId, revision })),
-  roles: (task: string, q='', pending=false, page=1) => personnelRequest<RoleAnalysis>(`/api/tasks/${task}/roles?${new URLSearchParams({ q, pending:String(pending), page:String(page) })}`),
+  roles: (task: string, q='', pending=true, page=1) => personnelRequest<RoleAnalysis>(`/api/tasks/${task}/roles?${new URLSearchParams({ q, pending:String(pending), page:String(page) })}`),
   replace: (task: string, body: Replacement) => personnelRequest<RoleAnalysis & { affectedHouses:number; affectedPositions:number }>(`/api/tasks/${task}/roles/replace`, json(body)),
+  replaceBatch: (task: string, body: BatchReplacement) => personnelRequest<BatchReplacementResult>(`/api/tasks/${task}/roles/replace-batch`, json(body)),
   exportRoles: (task:string, body:unknown) => personnelRequest<ExportResponse>(`/api/tasks/${task}/roles/export`, json(body)),
   positions: (task: string, groupKey: string, page=1) => personnelRequest<{ items: RolePosition[]; total:number }>(`/api/tasks/${task}/roles/positions?${new URLSearchParams({ groupKey, page:String(page) })}`),
 };

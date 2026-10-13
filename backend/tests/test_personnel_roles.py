@@ -78,7 +78,8 @@ def test_duplicate_names_source_identity_scopes_and_source_conflict():
     r=[r for r in analyze(task,HEADERS,s)['records'] if r['role']=='录入']
     assert r[0]['final']['id'] is None and r[1]['final']['id']==222 and r[2]['final']['id']==222
     task=source([{'_row':2,'录入人':'在册甲','录入人工号':'12345','录入部门':'错误部门','录入部门代码':'错'}]);r=analyze(task,HEADERS,state())['records'][0]
-    assert r['status']=='待核对' and r['final']['dept']=='错误部门'
+    assert r['status']=='自动补全' and r['final']['dept']=='总公司门店A'
+    assert r['final']['code']=='000A' and not r['issues']
 
 def test_missing_codes_roster_and_numeric_zero():
     task=source([{'_row':2,'录入人':'在册甲'}]);r=analyze(task,HEADERS,state(codes={}))['records'][0]

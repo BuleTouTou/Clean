@@ -344,20 +344,50 @@ def analyze_task(task,user,group_id=None,expected=None):
     task.pop('role_export',None)
     return result
 
-def task_result(task,q='',pending=False,page=1,page_size=20):
+def task_result(task,q='',pending=True,page=1,page_size=20):
     check_task(task)
     result=task.get('role_analysis')
     if result is None:
         result=analyze_input(task,task.get('role_state'))
-    groups=[g for g in result['groups'] if (not q or q in g['name']) and (not pending or g['issues'])]
+    groups=[g for g in result['groups'] if (not q or q in g['name']) and (not pending or g.get('needsAction', bool(g['issues'])))]
     return {**{k:v for k,v in result.items() if k not in ('records','groups')},
         'groups': [{**g,'records':g['records'][:5]} for g in groups[(page-1)*page_size:page*page_size]],
         'total':len(groups),'page':page,'pageSize':page_size,'export':task.get('role_export')}
 
 def replace_task(task,user,group_key,target_key,analysis_version,group_revision,persist_rule,key,confirm=False):
+    return replace_many(task,user,[group_key],target_key,analysis_version,group_revision,persist_rule,key,
+                        confirm=confirm,allow_resolved=True)
+
+def save_assignments(group_id,expected,group_keys,target_key,key,user):
+    request={'groupId':group_id,'revision':expected,'groupKeys':group_keys,'target':target_key,'action':'batch_assignments'}
+    try:
+        with get_session_factory()() as session,session.begin():
+            group=owned(session,group_id,user.id)
+            done=receipt(session,user.id,key,request)
+            if done:
+                return done
+            if group.revision != expected:
+                raise RoleError('资料组已更新，请回读最新版本；当前草稿已保留',409)
+            data=deepcopy(group.data)
+            target=next((p for p in data['roster'] if p['key']==target_key),None)
+            if not target or not target['id']:
+                raise RoleError('请选择当前花名册中工号明确的人员')
+            assignment={k:target[k] for k in ('name','id','dept','key')}
+            assignment.update(active=True,actor=user.name,at=now())
+            for group_key in group_keys:
+                data['assignments'][group_key]=deepcopy(assignment)
+            return persist(session,group,expected,data,'batch_assignments',user,key,request)
+    except IntegrityError:
+        raise RoleError('资料组或请求被并发修改，请回读保存状态',409) from None
+
+def replace_many(task,user,group_keys,target_key,analysis_version,group_revision,persist_rule,key,
+                 *,confirm=True,allow_resolved=False):
     check_task(task)
-    request={'groupKey':group_key,'targetKey':target_key,'analysisVersion':analysis_version,'revision':group_revision,'persist':persist_rule,'confirm':confirm}
-    done=task.setdefault('role_receipts',{}).get(key)
+    group_keys=sorted(set(group_keys))
+    if not group_keys or len(group_keys)>200 or any(not text(k) for k in group_keys):
+        raise RoleError('请选择1至200个需要处理的人员分组')
+    request={'groupKeys':group_keys,'targetKey':target_key,'analysisVersion':analysis_version,'revision':group_revision,'persist':persist_rule,'confirm':confirm,'allowResolved':allow_resolved}
+    done=task.get('role_receipts',{}).get(key)
     if done:
         if done['digest'] != digest(request):
             raise RoleError('请求标识已用于其他修改',409)
@@ -366,33 +396,42 @@ def replace_task(task,user,group_key,target_key,analysis_version,group_revision,
     if state.get('analysisVersion')!=analysis_version or state.get('revision')!=group_revision:
         raise RoleError('角色分析已更新，请回读当前结果；草稿已保留',409)
     result=task.get('role_analysis')
-    group=next((g for g in (result or {}).get('groups',[]) if g['key']==group_key),None)
-    if group is None:
+    by_key={g['key']:g for g in (result or {}).get('groups',[])}
+    if any(k not in by_key for k in group_keys):
         raise RoleError('角色姓名分组不存在',404)
+    groups=[by_key[k] for k in group_keys]
+    if not allow_resolved and any(not g.get('needsAction', bool(g['issues'])) for g in groups):
+        raise RoleError('所选人员已自动匹配，请刷新后仅选择需要处理的人员',409)
     if not state.get('groupId'):
         raise RoleError('请先选择花名册')
+    if not persist_rule and not allow_resolved:
+        current=get_group(state['groupId'],user.id)
+        if current['revision'] != group_revision:
+            raise RoleError('资料组已更新，请重新匹配最新花名册；当前选择已保留',409)
     target=next((p for p in state['data']['roster'] if p['key']==target_key),None)
     if not target or not target['id']:
         raise RoleError('请选择已确认工号的花名册身份')
+    if not allow_resolved and not target['dept']:
+        raise RoleError('请选择工号和部门完整的花名册人员')
     assignment={k:target[k] for k in ('name','id','dept','key')}
     assignment.update(active=True,actor=user.name,at=now())
-    if confirm:
-        # Confirm is a concrete roster selection as well, so duplicate names are
-        # resolved to this identity and conflicting source fields are recomputed.
-        state.setdefault('confirmations',{})[group_key]={'actor':user.name,'at':now()}
-    state.setdefault('assignments',{})[group_key]=assignment
+    for group_key in group_keys:
+        if confirm:
+            state.setdefault('confirmations',{})[group_key]={'actor':user.name,'at':now()}
+        state.setdefault('assignments',{})[group_key]=deepcopy(assignment)
     state['analysisVersion']+=1
     analyzed=analyze_input(task,state)  # Validate before durable mutation.
     if persist_rule:
-        saved=save_rule(state['groupId'],group_revision,'assignments',group_key,target_key,True,
+        saved=save_assignments(state['groupId'],group_revision,group_keys,target_key,
             f"task:{task['id']}:{key}",user)
         state['data']=deepcopy(saved['data']); state['revision']=saved['revision']
         # Retain task-local choices while upgrading this task's fixed snapshot.
         analyzed=analyze_input(task,state)
     task['role_state']=state; task['role_analysis']=analyzed
     task.pop('role_export',None)
-    response={**task_result(task),'affectedHouses':group['houseCount'],'affectedPositions':group['positions']}
-    task['role_receipts'][key]={'digest':digest(request),'result':deepcopy(response)}
+    houses={r['houseId'] or f"row:{r['row']}" for r in result['records'] if r['groupKey'] in group_keys}
+    response={**task_result(task),'affectedHouses':len(houses),'affectedPositions':sum(g['positions'] for g in groups),'affectedNames':len(groups)}
+    task.setdefault('role_receipts',{})[key]={'digest':digest(request),'result':deepcopy(response)}
     return response
 
 def group_records(task,group_key,page=1,page_size=20):

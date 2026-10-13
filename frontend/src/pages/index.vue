@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { connectionError } from "../response";
 import RoleReview from "../components/RoleReview.vue";
+import { exportByRoleMode, stepAfterCleaning, type RoleExportMode } from "../role-export";
 import { personnel, requestKeys } from "../personnel";
 import UnitAnalysis from "../components/UnitAnalysis.vue";
 import EstateDictionarySearch from "../components/EstateDictionarySearch.vue";
@@ -91,6 +92,19 @@ const uploadCanResume = ref(false);
 const entrustDate = ref(Date.now());
 const exportResult = ref<ExportResponse | null>(null);
 const legacyRoleFlow = ref(false);
+const roleMode = ref<RoleExportMode | null>(null);
+const ROLE_MODE_KEY = "housing-cleaner-role-export-mode";
+function savedRoleMode(id: string): RoleExportMode | null {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(ROLE_MODE_KEY) || "null");
+    return saved?.taskId === id && ["original", "complete"].includes(saved.mode) ? saved.mode : null;
+  } catch { return null; }
+}
+function chooseRoleMode(mode: RoleExportMode) {
+  roleMode.value = mode;
+  sessionStorage.setItem(ROLE_MODE_KEY, JSON.stringify({ taskId: taskId.value, mode }));
+  step.value = stepAfterCleaning(legacyRoleFlow.value, mode);
+}
 const roleDrafts = ref<Record<string,string|null>>({});
 const getRoleExportKey = requestKeys();
 const showCompletionModal = ref(false);
@@ -136,6 +150,8 @@ function resetTask() {
   buildingConfirmed.value = {};
   exportResult.value = null;
   roleDrafts.value = {};
+  roleMode.value = null;
+  sessionStorage.removeItem(ROLE_MODE_KEY);
   activeKind.value = null;
   selectedSheetKey.value = "";
   mappingSnapshot.value = null;
@@ -161,6 +177,8 @@ function currentEstateSnapshot(): string {
 }
 
 function clearReviews() {
+  roleMode.value = null;
+  sessionStorage.removeItem(ROLE_MODE_KEY);
   estatePage.value = 1;
   estateFilter.value = "";
   estateReviews.value = [];
@@ -177,7 +195,8 @@ function clearReviews() {
 function goBack() {
   if (unitBlocked.value) { message.warning("请等待单元自动处理完成"); return; }
   if (busy.value || exportResult.value) return;
-  if (step.value === 7) { step.value = 8; return; }
+  if (step.value === 7) { step.value = legacyRoleFlow.value ? 5 : 9; return; }
+  if (step.value === 9 || step.value === 6) { step.value = 5; return; }
   if (step.value > 1) step.value -= 1;
 }
 
@@ -509,7 +528,10 @@ onMounted(async () => {
     unitRulesEnabled.value = !!result.unitRulesEnabled;
     legacyRoleFlow.value = typeof result.manualReviewComplete !== "boolean";
     exportResult.value = result.roleExport ?? result.lastExport ?? null;
-    step.value = exportResult.value ? 7 : result.roleReady ? 8 : result.manualReviewComplete ? (unitRulesEnabled.value ? 6 : 8) : 5;
+    roleMode.value = result.roleExport ? "complete" : result.lastExport ? "original" : savedRoleMode(savedId);
+    step.value = exportResult.value ? 7 : result.manualReviewComplete
+      ? (unitRulesEnabled.value && !result.unitAnalysisReady ? 6 : stepAfterCleaning(legacyRoleFlow.value, roleMode.value))
+      : 5;
   } catch (error: unknown) {
     sessionStorage.removeItem(REVIEW_TASK_KEY);
     const mappingId = sessionStorage.getItem(MAPPING_TASK_KEY);
@@ -621,7 +643,9 @@ async function confirmBuilding() {
     exportResult.value = null;
     roleDrafts.value = {};
     unitSummary.value = null;
-    step.value = unitRulesEnabled.value ? 6 : legacyRoleFlow.value ? 7 : 8;
+    roleMode.value = null;
+    sessionStorage.removeItem(ROLE_MODE_KEY);
+    step.value = unitRulesEnabled.value ? 6 : stepAfterCleaning(legacyRoleFlow.value, roleMode.value);
   } catch (error: unknown) {
     message.error(errorMessage(error));
   } finally {
@@ -632,13 +656,9 @@ async function confirmBuilding() {
 async function exportFile(cleanOnly: boolean) {
   busy.value = true;
   try {
-    if (legacyRoleFlow.value) {
-      exportResult.value = await api.export(taskId.value, cleanOnly);
-    } else {
-      const analysis = await personnel.roles(taskId.value);
-      const body = { analysisVersion: analysis.analysisVersion, cleanOnly };
-      exportResult.value = await personnel.exportRoles(taskId.value, { ...body, requestKey: getRoleExportKey(body) });
-    }
+    exportResult.value = await exportByRoleMode(taskId.value, cleanOnly,
+      legacyRoleFlow.value ? "original" : roleMode.value || "original",
+      { baseline: api.export, roles: personnel.roles, completed: personnel.exportRoles }, getRoleExportKey);
     sourceAvailable.value = false;
     message.success("文件已生成");
     if (!cleanOnly) showCompletionModal.value = true;
@@ -845,22 +865,37 @@ async function exportFile(cleanOnly: boolean) {
       </div>
       <div class="mt-6 flex items-center justify-end gap-3">
         <span class="text-sm text-slate-500">{{ pendingBuildingCount() }} 项待确认</span>
-        <n-button type="primary" :disabled="!!pendingBuildingCount()" @click="confirmBuilding">保存人工审核并完善角色人</n-button>
+        <n-button type="primary" :disabled="!!pendingBuildingCount()" @click="confirmBuilding">保存审核并继续</n-button>
       </div>
     </n-card>
 
-    <RoleReview v-else-if="step === 8" :key="taskId" :task-id="taskId" :drafts="roleDrafts" @done="step = 7" @back="step = 5" @busy="busy = $event" />
-    <UnitAnalysis v-else-if="step === 6 && unitRulesEnabled" :key="taskId" :task-id="taskId" @blocked="value => unitBlocked = value" @complete="summary => { unitSummary = summary; step = legacyRoleFlow ? 7 : 8; }" />
+    <n-card v-else-if="step === 9" title="是否完善角色人信息" class="shadow-sm">
+      <p class="mb-5 text-slate-600">楼盘、栋座和单元清洗已完成。请选择本次是否需要匹配人员花名册。</p>
+      <div class="grid gap-4 lg:grid-cols-2">
+        <section class="rounded-lg border border-slate-200 p-5">
+          <h2 class="mb-2 text-lg font-semibold">不完善角色人，直接导出</h2>
+          <p class="mb-5 text-sm text-slate-500">保留原有角色人姓名、工号、部门和部门代码，不应用花名册匹配或人员替换。未分配人员不会阻止导出。</p>
+          <n-button type="primary" :disabled="busy" @click="chooseRoleMode('original')">保留原角色信息并进入导出</n-button>
+        </section>
+        <section class="rounded-lg border border-slate-200 p-5">
+          <h2 class="mb-2 text-lg font-semibold">完善角色人后导出</h2>
+          <p class="mb-5 text-sm text-slate-500">按花名册补齐工号、部门和部门代码。花名册中找不到的人员需先分配，也可以随后选择跳过。</p>
+          <n-button :disabled="busy" @click="chooseRoleMode('complete')">进入角色人信息完善</n-button>
+        </section>
+      </div>
+    </n-card>
+    <RoleReview v-else-if="step === 8" :key="taskId" :task-id="taskId" :drafts="roleDrafts" @done="step = 7" @skip="chooseRoleMode('original')" @back="step = 5" @busy="busy = $event" />
+    <UnitAnalysis v-else-if="step === 6 && unitRulesEnabled" :key="taskId" :task-id="taskId" @blocked="value => unitBlocked = value" @complete="summary => { unitSummary = summary; step = stepAfterCleaning(legacyRoleFlow, roleMode); }" />
 
     <n-card v-else title="导出结果" class="shadow-sm">
-      <n-result v-if="!exportResult" status="info" title="复核流程已完成" :description="legacyRoleFlow ? '此批次使用旧版清洗流程，可继续导出；重新上传创建新版批次后可在人工审核后完善角色人信息。' : '人工审核和角色匹配已完成，请选择导出方式；缺失部门代码等问题保留为异常'" />
+      <n-result v-if="!exportResult" status="info" title="复核流程已完成" :description="legacyRoleFlow || roleMode !== 'complete' ? '本次不完善角色人信息。导出保留楼盘、栋座和单元清洗结果，以及原有角色人资料。' : '人工审核和角色匹配已完成，请选择导出方式；缺失部门代码等问题保留为异常'" />
       <n-alert v-if="unitSummary && !exportResult" class="mb-4">单元自动处理：通过 {{ unitSummary.auto }} 行，人工核实 {{ unitSummary.manual }} 行，保留异常 {{ unitSummary.unverified }} 行，无需逐项确认。</n-alert>
       <div v-if="exportResult" class="mb-5 rounded-lg bg-emerald-50 p-4 text-emerald-800">
         已生成 {{ exportResult.report?.最终输出记录数 }} 条记录，阻断异常 {{ exportResult.report?.阻断异常数量 }} 条。
       </div>
       <div class="flex justify-end">
         <n-space v-if="!exportResult">
-          <n-button v-if="!legacyRoleFlow" @click="step = 8">返回角色人完善</n-button>
+          <n-button v-if="!legacyRoleFlow" @click="step = 9">重新选择是否完善角色人</n-button>
           <n-button type="primary" @click="exportFile(false)">导出全部数据</n-button>
           <n-button secondary @click="exportFile(true)">仅导出无阻断异常</n-button>
         </n-space>

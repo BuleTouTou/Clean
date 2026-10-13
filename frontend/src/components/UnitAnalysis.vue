@@ -34,7 +34,7 @@ onMounted(initialize);
 <template>
   <n-card title="自动处理单元" class="shadow-sm">
     <n-spin :show="busy" :description="stage">
-      <p class="py-6 text-slate-500">系统按字典和整栋源单元数量自动处理，完成后进入导出，无需逐项确认。无法确定的值保留异常原因。</p>
+      <p class="py-6 text-slate-500">系统按字典和整栋源单元数量自动处理，无需逐项确认。完成后可选择完善角色人或直接导出，无法确定的值保留异常原因。</p>
     </n-spin>
     <n-alert v-if="error" type="error" class="mt-4">{{ error }}</n-alert>
     <n-button v-if="error" class="mt-4" @click="initialize">重试自动处理</n-button>

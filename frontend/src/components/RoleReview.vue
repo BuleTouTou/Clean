@@ -5,7 +5,7 @@ import RoleRules from './RoleRules.vue';
 import PersonnelImport from './PersonnelImport.vue';
 import StaffPicker from './StaffPicker.vue';
 import { personnel,requestKeys,type PersonnelGroup,type RoleAnalysis,type RoleGroup,type RolePosition } from '../personnel';
-const props=defineProps<{ taskId:string; drafts:Record<string,string|null> }>();const emit=defineEmits<{ done:[]; back:[]; busy:[boolean] }>();const message=useMessage();
+const props=defineProps<{ taskId:string; drafts:Record<string,string|null> }>();const emit=defineEmits<{ done:[]; skip:[]; back:[]; busy:[boolean] }>();const message=useMessage();
 const selected=ref<string|null>(null);const selectedDetail=ref<PersonnelGroup>();const result=ref<RoleAnalysis>();
 const loading=ref(false);const error=ref('');const page=ref(1);const q=ref('');const pending=ref(true);const showUploads=ref(false);
 const drafts=toRef(props,'drafts');const persist=ref(true);const getKey=requestKeys();
@@ -27,6 +27,7 @@ onMounted(initialize);
 <template>
 <n-card title="角色人信息完善" class="shadow-sm">
  <p class="mb-4 text-sm text-slate-600">人工审核后，系统按角色人姓名匹配花名册，补齐部门、工号和部门代码。花名册中找不到的人员，请人工分配一位在册人员；同一原姓名只分配一次，统一应用到所有适用项目和角色。</p>
+ <div class="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-purple-50 p-4"><p class="text-sm text-slate-600">角色人完善为可选步骤。跳过后保留原有角色信息，人员分配和花名册补全不写入本次导出。</p><n-button :disabled="loading" @click="emit('skip')">跳过角色人完善，直接导出</n-button></div>
  <n-alert v-if="error" type="error" class="mb-4">{{ error }}<div class="mt-1">已保留选择。可回读当前保存状态，版本变化时重新使用最新资料分析。</div></n-alert>
  <div class="flex flex-wrap items-center gap-3"><span v-if="selectedDetail" class="text-sm text-slate-600">花名册最近更新版本 {{ selectedDetail.revision }}</span><n-button :loading="loading" @click="analyze">重新匹配最新花名册</n-button><n-button :loading="loading" @click="refresh">刷新匹配结果</n-button><n-button :disabled="loading" @click="showUploads=!showUploads">补充部门代码表</n-button><a href="/personnel" target="_blank" class="text-sm text-purple-700" rel="noopener">上传或更新花名册</a></div>
  <div v-if="showUploads && selectedDetail" class="mt-5 grid gap-4 xl:grid-cols-2"><PersonnelImport :key="`${selectedDetail.id}-departments`" :group="selectedDetail" kind="departments" @saved="saved" /></div>

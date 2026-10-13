@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from backend.phone_models import PhoneAttempt, PhoneCountLedger, PhoneProviderAccount, PhoneTask
 
 
-HEAD = '0006_estate_dictionary'
+HEAD = '0007_personnel_roles'
 COUNT_COLUMNS = {
     PhoneProviderAccount: ('initial_count', 'adjustment_count', 'confirmed_count', 'reserved_count',
                            'uncertain_count', 'task_limit_count', 'last_calibrated_balance'),

@@ -105,7 +105,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="房源数据清洗工具",
-    version="0.2.19",
+    version="0.2.21",
     description="本地运行的北京房源数据清洗服务",
     lifespan=lifespan,
 )
@@ -517,6 +517,7 @@ def building_confirm(body: ReviewRequest, user: User = Depends(ready_user)) -> d
             task["entrust_date"] = body.entrustDate or task["entrust_date"]
             if body.persistRules:
                 legacy.save_rules(task)
+            task["manual_review_complete"]="building_reviews" in task and all(item.get("confirmed") for item in task["building_reviews"])
             return {"ok": True}
     except Exception as exc:
         fail(exc)
@@ -546,6 +547,9 @@ def get_building_review(task_id: str, user: User = Depends(ready_user)) -> dict[
                 "lastExport": task.get("last_export"),
                 "unitRulesEnabled": bool(task.get("unit_rules_version")),
                 "unitAnalysisReady": bool(task.get("unit_analysis")),
+                "manualReviewComplete": bool(task.get("manual_review_complete")),
+                "roleReady": bool(task.get("role_prepared")),
+                "roleExport": task.get("role_export"),
             }
     except Exception as exc:
         fail(exc)
@@ -575,6 +579,8 @@ from .unit_api import router as unit_router
 app.include_router(unit_router(ready_user))
 from .dictionary_api import router as dictionary_router
 app.include_router(dictionary_router(ready_user, admin_user))
+from .role_api import router as role_router
+app.include_router(role_router(ready_user, owned_task))
 
 
 class ApplicationStaticFiles(StaticFiles):
@@ -583,7 +589,7 @@ class ApplicationStaticFiles(StaticFiles):
             return await super().get_response(path, scope)
         except StarletteHTTPException as exc:
             # Vue history routes must survive reload. Missing API/assets remain real 404s.
-            if exc.status_code == 404 and path.split("/", 1)[0] in {"estate-dictionary", "phone-detection", "reports", "users", "login", "change-password"} and "." not in path:
+            if exc.status_code == 404 and path.split("/", 1)[0] in {"personnel", "estate-dictionary", "phone-detection", "reports", "users", "login", "change-password"} and "." not in path:
                 return await super().get_response("index.html", scope)
             raise
 

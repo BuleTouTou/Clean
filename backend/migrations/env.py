@@ -7,7 +7,7 @@ from sqlalchemy import create_engine, inspect, pool
 from sqlalchemy.schema import CreateSchema
 
 from backend.db import Base, get_database_connect_args, get_database_schema, get_database_url
-from backend import dictionary_models  # Register the dictionary metadata for schema comparison.
+from backend import dictionary_models, role_models  # Register domain metadata for schema comparison.
 
 
 config = context.config

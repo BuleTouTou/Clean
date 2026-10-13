@@ -80,7 +80,7 @@ function openRules(row: ReportItem) {
 }
 
 function formatRules(row: ReportItem | null) {
-  return JSON.stringify(row?.report?.["清洗规则"] ?? {}, null, 2);
+  return JSON.stringify({ 清洗规则:row?.report?.["清洗规则"], 角色信息规则:row?.report?.["角色信息规则"], 角色信息统计:row?.report?.["角色信息统计"] }, null, 2);
 }
 
 function updatePageSize(value: number) {
@@ -149,6 +149,7 @@ const reportColumns = [
         { size: 8 },
         {
           default: () => [
+            ...(row.report?.["角色核对文件"] ? [h(NButton,{size:"small",tertiary:true,tag:"a",href:`/api/reports/${row.id}/roles/download`,target:"_blank"},{default:()=>"角色核对表"})] : []),
             h(NButton, { size: "small", tertiary: true, tag: "a", href: `/phone-detection?reportId=${row.id}` }, { default: () => "检测业主号码" }),
             h(
               NButton,

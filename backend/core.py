@@ -791,6 +791,9 @@ def apply_estate_selections(task, selected=None, selection_methods=None):
             selected_all={item_key for item_key,(item_candidate,item_method) in provisional.items() if item_candidate and item_candidate["candidate_id"]==candidate["candidate_id"] and item_method=="batch-all"}
             if not expected.issubset(selected_all): raise ValueError("一键匹配全部必须覆盖该小区的所有栋座")
     changed=any(review.get("selected", "") != (provisional[review["key"]][0]["candidate_id"] if provisional[review["key"]][0] else "") for review in reviews)
+    if changed:
+        from .role_service import invalidate_review
+        invalidate_review(task, manual=True)
     if changed and task.get("unit_rules_version"):
         from .unit_service import invalidate
         invalidate(task)
@@ -848,12 +851,13 @@ def building_review(task, estate_selected, selection_methods=None):
         review_key=building_decision_key({"楼盘":estate,"期名":phase,"stable_id":stable_id},raw)
         saved=previous.get(review_key,previous.get(display+"|"+raw,{}))
         saved_custom=saved.get("selectionKind")=="custom" and saved.get("confirmed") and bool(saved.get("selected"))
-        if len(candidates)==1 and not saved_custom: continue
+        saved_unmatched=saved.get("selectionKind")=="unmatched" and saved.get("confirmed")
+        if len(candidates)==1 and not (saved_custom or saved_unmatched): continue
         allow_custom=not candidates or bool(saved_custom)
         if not candidates:
             candidates=[b for _,b in sorted(((SequenceMatcher(None,norm(raw,True),norm(b,True)).ratio(),b) for b in buildings),reverse=True)[:8]]
         style=styles[(estate,display,phase,stable_id)]
-        item={"key":review_key,"estate":display,"base_estate":estate,"raw":raw,"rows":rownums,"candidates":candidates,"reason":"栋座未覆盖，待确认" if allow_custom else "多个候选，待确认","suggested":suggest_building_name(raw,style["suffix"]) if allow_custom else "","suggestionBasis":style["basis"] if allow_custom else "","allowCustom":allow_custom,"selected":"","selectionKind":"","confirmed":False}
+        item={"key":review_key,"estate":display,"base_estate":estate,"raw":raw,"rows":rownums,"candidates":candidates,"reason":"已暂不匹配" if saved_unmatched else "栋座未覆盖，待确认" if allow_custom else "多个候选，待确认","suggested":suggest_building_name(raw,style["suffix"]) if allow_custom else "","suggestionBasis":style["basis"] if allow_custom else "","allowCustom":allow_custom,"selected":"","selectionKind":"","confirmed":False}
         mode=saved.get("selectionKind") or ("dictionary" if saved.get("selected") else "")
         if (mode=="custom" and allow_custom and saved.get("selected")) or (mode=="dictionary" and saved.get("selected") in candidates) or mode=="unmatched":
             item.update(selected=saved.get("selected",""),selectionKind=mode,confirmed=True)
@@ -880,7 +884,11 @@ def confirm_buildings(task, selected, selection_kinds=None):
             if len(value)>100 or any(unicodedata.category(c)=="Cc" for c in value): raise ValueError("栋座须为不超过100字的单行文本")
         if mode=="unmatched": value=""
         updates.append((item,value,mode))
-    if task.get("unit_rules_version") and any(item.get("selected")!=value or item.get("selectionKind")!=mode or not item.get("confirmed") for item,value,mode in updates):
+    changed=any(item.get("selected")!=value or item.get("selectionKind")!=mode or not item.get("confirmed") for item,value,mode in updates)
+    if changed:
+        from .role_service import invalidate_review
+        invalidate_review(task, manual=True)
+    if task.get("unit_rules_version") and changed:
         from .unit_service import invalidate
         invalidate(task)
     for item,value,mode in updates:
@@ -948,11 +956,17 @@ def rule_snapshot(task):
         **({"单元规则": unit_service.snapshot(task)} if task.get("unit_rules_version") else {}),
     }
 
-def build_output(task, clean_only=False):
+def build_output(task, clean_only=False, *, prepare_roles=False):
     from . import unit_service
     new_units=unit_service.enabled(task)
-    if new_units and clean_only in task.get("unit_exports", {}):
-        return task["unit_exports"][clean_only]
+    if not prepare_roles and new_units and clean_only in task.get("unit_exports", {}):
+        baseline=task["unit_exports"][clean_only]
+        if task.get("last_export") is not baseline:
+            task["last_export"]=baseline
+            task["role_source"]=task.get("role_sources",{}).get(clean_only)
+            for key in ("role_state","role_analysis","role_receipts","role_export"):
+                task.pop(key,None)
+        return baseline
     if new_units:
         if "building_reviews" not in task:
             building_review(task, {})
@@ -977,6 +991,7 @@ def build_output(task, clean_only=False):
     building_manual={x["key"]:x for x in task.get("building_reviews",[])}
     audit=[]; exceptions=[]; output=[]; now=utc_now_iso(); unit_catalog=task_dictionary_snapshot(task)["unit_catalog"]
     community_sources=src_by_target.get("小区",[])
+    role_source_rows=[]
     for source in task["rows"]:
         record={h:"" for h in headers}
         for target,sources in src_by_target.items():
@@ -1063,7 +1078,9 @@ def build_output(task, clean_only=False):
             if SYSTEM_BLANK.search(h): record[h]=""
         record["未匹配原因"]="；".join(dict.fromkeys(blocking))
         if blocking: exceptions.append({"原始行号":source["_row"],"房源编号":record.get("房源编号",""),"原始状态":next((source.get(s) for s in source if "状态" in s),""),"异常":record["未匹配原因"]})
-        if not clean_only or not blocking: output.append(record)
+        if not clean_only or not blocking:
+            output.append(record)
+            role_source_rows.append({**record, "_row":source["_row"]})
     for ri,rec in enumerate(output,2):
         for ci,h in enumerate(headers,1):
             cell=ws.cell(ri,ci); val=rec[h]
@@ -1079,9 +1096,11 @@ def build_output(task, clean_only=False):
                 if src.has_style:
                     dst._style=copy(src._style); dst.number_format=src.number_format if not TEXT_FIELD.search(headers[ci-1]) else "@"
     stamp=datetime.now().strftime("%Y%m%d_%H%M%S"); prefix="售房" if kind=="sale" else "租房"
-    outdir=OUTPUTS/task["id"]; outdir.mkdir(parents=True,exist_ok=True)
+    outdir=OUTPUTS/task["id"]
     mode_suffix=("_无异常" if clean_only else "_全部") if new_units else ""
-    outpath=outdir/f"{prefix}清洗导入_{stamp}{mode_suffix}.xlsx"; wb.save(outpath)
+    outpath=outdir/f"{prefix}清洗导入_{stamp}{mode_suffix}.xlsx"
+    if not prepare_roles:
+        outdir.mkdir(parents=True,exist_ok=True); wb.save(outpath)
     report={
         "原始文件名": task["original_name"],
         "类型": "出售" if kind=="sale" else "出租",
@@ -1101,6 +1120,13 @@ def build_output(task, clean_only=False):
     if new_units:
         report["单元核验统计"]=unit_service.summary(task)
         report["单元统计依据"]={key:{"源行号":value["rows"],"单元集合":sorted(value["units"]),"未知数量":value["unknown"]} for key,value in task["unit_analysis"]["stats"].items()}
+    if prepare_roles:
+        # Review result only: no cloud output, historical report or upload cleanup.
+        stream=io.BytesIO(); wb.save(stream); wb.close()
+        task["role_source"]={"id":task["id"],"kind":kind,"sheet":task.get("sheet","房源"),
+            "headers":headers,"rows":role_source_rows,"mapping":{h:h for h in headers}}
+        task["role_prepared"]={"book":stream.getvalue(),"report":report}
+        return {"ready":True}
     storage = get_storage()
     artifacts = {}
     output_url = None
@@ -1161,9 +1187,16 @@ def build_output(task, clean_only=False):
         output_object_key,
     )
     download_url = f"/api/reports/{report_id}/download"
+    # The role step starts from the completed cleaning result, including its
+    # filtered row set. It never modifies or regenerates the baseline artifact.
+    task["role_source"]={"id":task["id"],"kind":kind,"sheet":task.get("sheet","房源"),
+        "headers":headers,"rows":role_source_rows,"mapping":{h:h for h in headers}}
+    for key in ("role_state","role_analysis","role_receipts","role_export"):
+        task.pop(key,None)
     task["last_export"]={"file":output_file,"downloadId":download_id,"ossUrl":output_url,"downloadUrl":download_url,"ossObjectKey":output_object_key,"artifacts":artifacts,"report":report,"audit":len(audit),"exceptions":exceptions}
     if new_units:
         task.setdefault("unit_exports",{})[clean_only]=task["last_export"]
+        task.setdefault("role_sources",{})[clean_only]=task["role_source"]
     return task["last_export"]
 
 class Handler(BaseHTTPRequestHandler):

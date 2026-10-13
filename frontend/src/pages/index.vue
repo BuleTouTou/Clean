@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { connectionError } from "../response";
+import RoleReview from "../components/RoleReview.vue";
+import { personnel, requestKeys } from "../personnel";
 import UnitAnalysis from "../components/UnitAnalysis.vue";
 import EstateDictionarySearch from "../components/EstateDictionarySearch.vue";
 import { checkMapping, recoverMappingStatus, waitForMapping } from "../mapping";
@@ -88,6 +90,9 @@ const UPLOAD_TASK_KEY = "clean-upload-task";
 const uploadCanResume = ref(false);
 const entrustDate = ref(Date.now());
 const exportResult = ref<ExportResponse | null>(null);
+const legacyRoleFlow = ref(false);
+const roleDrafts = ref<Record<string,string|null>>({});
+const getRoleExportKey = requestKeys();
 const showCompletionModal = ref(false);
 const UNMATCHED_ESTATE = "__unmatched_estate__";
 
@@ -102,9 +107,9 @@ const uploadMutation = useMutation({ mutationFn: ({ id, source, signal }: { id: 
 const selectSheetMutation = useMutation({ mutationFn: ({ id, sheet }: { id: string; sheet: SheetInfo }) => api.selectSheet(id, sheet) });
 const buildingReviewMutation = useMutation({ mutationFn: ({ id, value, methods }: { id: string; value: Record<string, string>; methods: Record<string, EstateSelectionMethod> }) => api.buildingReview(id, value, methods) });
 const buildingConfirmMutation = useMutation({ mutationFn: ({ id, value, date, kinds }: { id: string; value: Record<string, string>; date: string; kinds: Record<string, BuildingSelectionKind> }) => api.buildingConfirm(id, value, date, kinds) });
-const exportMutation = useMutation({ mutationFn: ({ id, cleanOnly }: { id: string; cleanOnly: boolean }) => api.export(id, cleanOnly) });
 
 function resetTask() {
+  legacyRoleFlow.value = false;
   mappingController?.abort();
   uploadController?.abort();
   sessionStorage.removeItem(UPLOAD_TASK_KEY);
@@ -130,6 +135,7 @@ function resetTask() {
   buildingKinds.value = {};
   buildingConfirmed.value = {};
   exportResult.value = null;
+  roleDrafts.value = {};
   activeKind.value = null;
   selectedSheetKey.value = "";
   mappingSnapshot.value = null;
@@ -164,12 +170,15 @@ function clearReviews() {
   estateSnapshot.value = null;
   loadBuildingReviews([]);
   exportResult.value = null;
+  roleDrafts.value = {};
   sessionStorage.removeItem(REVIEW_TASK_KEY);
 }
 
 function goBack() {
   if (unitBlocked.value) { message.warning("请等待单元自动处理完成"); return; }
-  if (!busy.value && !exportResult.value && step.value > 1) step.value -= 1;
+  if (busy.value || exportResult.value) return;
+  if (step.value === 7) { step.value = 8; return; }
+  if (step.value > 1) step.value -= 1;
 }
 
 function errorMessage(error: unknown): string {
@@ -420,6 +429,7 @@ async function confirmEstate() {
     loadBuildingReviews(result.reviews);
     estateSnapshot.value = snapshot;
     exportResult.value = null;
+    roleDrafts.value = {};
     sessionStorage.setItem(REVIEW_TASK_KEY, taskId.value);
     step.value = 5;
   } catch (error: unknown) {
@@ -497,8 +507,9 @@ onMounted(async () => {
     entrustDate.value = new Date(`${result.entrustDate}T12:00:00`).getTime();
     loadBuildingReviews(result.reviews);
     unitRulesEnabled.value = !!result.unitRulesEnabled;
-    exportResult.value = result.lastExport ?? null;
-    step.value = result.lastExport ? (unitRulesEnabled.value ? 7 : 6) : result.unitAnalysisReady ? 6 : 5;
+    legacyRoleFlow.value = typeof result.manualReviewComplete !== "boolean";
+    exportResult.value = result.roleExport ?? result.lastExport ?? null;
+    step.value = exportResult.value ? 7 : result.roleReady ? 8 : result.manualReviewComplete ? (unitRulesEnabled.value ? 6 : 8) : 5;
   } catch (error: unknown) {
     sessionStorage.removeItem(REVIEW_TASK_KEY);
     const mappingId = sessionStorage.getItem(MAPPING_TASK_KEY);
@@ -604,10 +615,13 @@ async function confirmBuilding() {
       date: new Date(entrustDate.value).toISOString().slice(0, 10),
       kinds: buildingKinds.value,
     });
-    loadBuildingReviews((await api.savedBuildingReview(taskId.value)).reviews);
+    const saved = await api.savedBuildingReview(taskId.value);
+    loadBuildingReviews(saved.reviews);
+    legacyRoleFlow.value = typeof saved.manualReviewComplete !== "boolean";
     exportResult.value = null;
+    roleDrafts.value = {};
     unitSummary.value = null;
-    step.value = 6;
+    step.value = unitRulesEnabled.value ? 6 : legacyRoleFlow.value ? 7 : 8;
   } catch (error: unknown) {
     message.error(errorMessage(error));
   } finally {
@@ -618,7 +632,13 @@ async function confirmBuilding() {
 async function exportFile(cleanOnly: boolean) {
   busy.value = true;
   try {
-    exportResult.value = await exportMutation.mutateAsync({ id: taskId.value, cleanOnly });
+    if (legacyRoleFlow.value) {
+      exportResult.value = await api.export(taskId.value, cleanOnly);
+    } else {
+      const analysis = await personnel.roles(taskId.value);
+      const body = { analysisVersion: analysis.analysisVersion, cleanOnly };
+      exportResult.value = await personnel.exportRoles(taskId.value, { ...body, requestKey: getRoleExportKey(body) });
+    }
     sourceAvailable.value = false;
     message.success("文件已生成");
     if (!cleanOnly) showCompletionModal.value = true;
@@ -642,7 +662,7 @@ async function exportFile(cleanOnly: boolean) {
   </div>
 
   <n-spin :show="busy" :description="mappingStage || uploadStage || undefined">
-    <div class="mb-4"><n-button :disabled="busy || step === 1 || !!exportResult" @click="goBack">返回上一步</n-button></div>
+    <div v-if="step !== 8" class="mb-4"><n-button :disabled="busy || step === 1 || !!exportResult" @click="goBack">返回上一步</n-button></div>
     <n-card v-if="step === 1" title="创建清洗批次" class="shadow-sm">
       <p class="mb-5 text-slate-500">请选择本次数据对应的业务类型。</p>
       <n-space>
@@ -825,25 +845,28 @@ async function exportFile(cleanOnly: boolean) {
       </div>
       <div class="mt-6 flex items-center justify-end gap-3">
         <span class="text-sm text-slate-500">{{ pendingBuildingCount() }} 项待确认</span>
-        <n-button type="primary" :disabled="!!pendingBuildingCount()" @click="confirmBuilding">保存确认并进入导出</n-button>
+        <n-button type="primary" :disabled="!!pendingBuildingCount()" @click="confirmBuilding">保存人工审核并完善角色人</n-button>
       </div>
     </n-card>
 
-    <UnitAnalysis v-else-if="step === 6 && unitRulesEnabled" :key="taskId" :task-id="taskId" @blocked="value => unitBlocked = value" @complete="summary => { unitSummary = summary; step = 7; }" />
+    <RoleReview v-else-if="step === 8" :key="taskId" :task-id="taskId" :drafts="roleDrafts" @done="step = 7" @back="step = 5" @busy="busy = $event" />
+    <UnitAnalysis v-else-if="step === 6 && unitRulesEnabled" :key="taskId" :task-id="taskId" @blocked="value => unitBlocked = value" @complete="summary => { unitSummary = summary; step = legacyRoleFlow ? 7 : 8; }" />
 
     <n-card v-else title="导出结果" class="shadow-sm">
-      <n-result v-if="!exportResult" status="info" title="复核流程已完成" description="请选择导出方式，未解决问题保留为异常" />
+      <n-result v-if="!exportResult" status="info" title="复核流程已完成" :description="legacyRoleFlow ? '此批次使用旧版清洗流程，可继续导出；重新上传创建新版批次后可在人工审核后完善角色人信息。' : '人工审核和角色匹配已完成，请选择导出方式；缺失部门代码等问题保留为异常'" />
       <n-alert v-if="unitSummary && !exportResult" class="mb-4">单元自动处理：通过 {{ unitSummary.auto }} 行，人工核实 {{ unitSummary.manual }} 行，保留异常 {{ unitSummary.unverified }} 行，无需逐项确认。</n-alert>
       <div v-if="exportResult" class="mb-5 rounded-lg bg-emerald-50 p-4 text-emerald-800">
         已生成 {{ exportResult.report?.最终输出记录数 }} 条记录，阻断异常 {{ exportResult.report?.阻断异常数量 }} 条。
       </div>
       <div class="flex justify-end">
         <n-space v-if="!exportResult">
+          <n-button v-if="!legacyRoleFlow" @click="step = 8">返回角色人完善</n-button>
           <n-button type="primary" @click="exportFile(false)">导出全部数据</n-button>
           <n-button secondary @click="exportFile(true)">仅导出无阻断异常</n-button>
         </n-space>
         <n-space v-else>
           <n-button type="primary" tag="a" :href="exportResult.downloadUrl || exportResult.ossUrl || '/download/' + exportResult.downloadId" target="_blank">下载文件</n-button>
+          <n-button v-if="exportResult.roleDownloadUrl" secondary tag="a" :href="exportResult.roleDownloadUrl" target="_blank">下载角色核对表</n-button>
           <n-button v-if="exportResult.downloadUrl?.match(/reports\/(\d+)\/download/)" secondary tag="a" :href="'/phone-detection?reportId=' + exportResult.downloadUrl.match(/reports\/(\d+)\/download/)?.[1]">检测业主号码</n-button>
           <n-button secondary @click="startNewTask">开始新任务</n-button>
         </n-space>

@@ -20,6 +20,8 @@ def enabled(task):
 
 
 def invalidate(task):
+    from .role_service import invalidate_review
+    invalidate_review(task)
     task["unit_review_revision"] = task.get("unit_review_revision", 0) + 1
     for key in ("unit_analysis", "unit_confirmations", "unit_job", "unit_exports", "last_export"):
         task.pop(key, None)
@@ -229,6 +231,8 @@ def confirm(task, changes, actor, revision=None):
             saved[key] = value
             changed=True
     if changed:
+        from .role_service import invalidate_review
+        invalidate_review(task)
         task["unit_review_revision"] = task.get("unit_review_revision", 0) + 1
 
 

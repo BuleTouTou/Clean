@@ -19,7 +19,7 @@ ERROR_MESSAGE = "楼盘检查失败，请重新点击确认映射；若仍失败
 PENDING = {"queued", "processing"}
 UPLOAD_PENDING = {"receiving", "queued", "processing"}
 RESULT_KEYS = ("estate_auto", "estate_reviews", "estate_review_groups", "mapping_errors")
-DOWNSTREAM_KEYS = (*RESULT_KEYS, "building_reviews", "unit_analysis", "unit_confirmations", "unit_job", "unit_exports", "last_export")
+DOWNSTREAM_KEYS = (*RESULT_KEYS, "building_reviews", "unit_analysis", "unit_confirmations", "unit_job", "unit_exports", "last_export", "role_state", "role_analysis", "role_receipts", "role_source", "role_sources", "role_export", "role_prepared", "manual_review_complete")
 
 
 class MappingJobError(RuntimeError):

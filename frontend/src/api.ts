@@ -49,6 +49,7 @@ export interface ReviewWorkflow {
   originalName: string; sourceAvailable: boolean;
 }
 export interface ExportResponse {
+  roleDownloadUrl?: string;
   file: string | null;
   downloadId: string | null;
   ossUrl: string | null;
@@ -179,7 +180,7 @@ export const api = {
   addEstateCandidate: (taskId: string, groupKey: string, candidateId: string) => request<{ group: EstateReviewGroup }>(`/api/tasks/${encodeURIComponent(taskId)}/estate-candidates`, { method: "POST", body: JSON.stringify({ groupKey, candidateId }) }),
   review: (taskId: string, selected: Record<string, string>, entrustDate: string, selectionMethods: Record<string, EstateSelectionMethod> = {}) => send<{ ok: boolean }>(generated.reviewEstate({ data: { taskId, selected, selectionMethods, entrustDate } })),
   buildingReview: (taskId: string, selected: Record<string, string>, selectionMethods: Record<string, EstateSelectionMethod> = {}) => send<BuildingReviewResponse>(generated.reviewBuilding({ data: { taskId, selected, selectionMethods } })),
-  savedBuildingReview: (taskId: string) => request<BuildingReviewResponse & { kind: BatchKind; entrustDate: string; workflow?: ReviewWorkflow; lastExport?: ExportResponse | null; unitRulesEnabled?: boolean; unitAnalysisReady?: boolean }>(`/api/tasks/${encodeURIComponent(taskId)}/building-review`),
+  savedBuildingReview: (taskId: string) => request<BuildingReviewResponse & { kind: BatchKind; entrustDate: string; workflow?: ReviewWorkflow; lastExport?: ExportResponse | null; unitRulesEnabled?: boolean; unitAnalysisReady?: boolean; manualReviewComplete?: boolean; roleReady?: boolean; roleExport?: ExportResponse | null }>(`/api/tasks/${encodeURIComponent(taskId)}/building-review`),
   buildingConfirm: (taskId: string, selected: Record<string, string>, entrustDate: string, buildingSelectionKinds: Record<string, BuildingSelectionKind>) => send<{ ok: boolean }>(generated.confirmBuilding({ data: { taskId, selected, entrustDate, buildingSelectionKinds } })),
   analyzeUnits: (taskId: string) => send<UnitJobStatus>(generated.analyzeUnits({ pathParams: { task_id: taskId } })),
   unitStatus: (taskId: string) => send<UnitJobStatus>(generated.getUnitAnalysisStatus({ pathParams: { task_id: taskId }, cacheFor: 0 })),

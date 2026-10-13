@@ -1,0 +1,140 @@
+{
+  "publication": {
+    "version": "0.2.22",
+    "image": "sha256:9c1b66081b9f75c549c3ed49f0a75bedc5eed255059fb794ee62486ff065b504",
+    "container": "/clean-role-bulk-prod-app-1",
+    "started": "2026-10-13T09:52:33.950917971Z",
+    "upstream": 18772,
+    "tasksMigrated": 2,
+    "reviewRowsPreserved": 1000,
+    "historicalWorkbookUnchanged": true,
+    "publicAuthenticationAndRosterRead": true,
+    "publicRoleFilter": true,
+    "previousRelease": "/srv/xiaoniu/beijing/clean/releases/v0.2.21-20261012-role-review"
+  },
+  "migration": [
+    {
+      "task": "0850d68c4b38",
+      "rows": 1000,
+      "comparedCells": 67067,
+      "differentCells": 0,
+      "buildingConfirmations": 82,
+      "baselineSha256": "c67801e5fa5aedeede81190e66c32232e06fa5050e6f596a1aecc4a8d0407ff3",
+      "rolePendingBefore": 0,
+      "rolePendingAfter": 0,
+      "originalSourceRecovered": true,
+      "originalOwnershipPreserved": true
+    },
+    {
+      "task": "c4dd5ed24f96",
+      "emptyTaskPreserved": true
+    }
+  ],
+  "cleanup": {
+    "stoppedPreviousMain": "clean-role-review-prod-app-1",
+    "previousMainMemoryBefore": "983.1MiB / 2GiB",
+    "removedContainers": [
+      "clean-prod-app-1",
+      "clean-dictionary-prod-app-1",
+      "clean-unit-prod-app-1",
+      "clean-role-prod-app-1",
+      "clean-unit-auto-prod-app-1",
+      "clean-phase-prefix-prod-app-1"
+    ],
+    "removedImageTags": [
+      "housing-cleaner:v0.2.21-role-review-oss",
+      "housing-cleaner:v0.2.20-phase-prefix-oss",
+      "housing-cleaner:v0.2.19-unit-auto-oss",
+      "housing-cleaner:v0.2.18-role-oss",
+      "housing-cleaner:v0.2.17-oss",
+      "housing-cleaner:v0.2.16-cards-oss",
+      "housing-cleaner:v0.2.16-oss",
+      "housing-cleaner:v0.2.15-oss",
+      "housing-cleaner:v0.2.14-oss",
+      "housing-cleaner:v0.2.14-oss-crcbase",
+      "housing-cleaner:v0.2.13-oss",
+      "housing-cleaner:v0.2.12-oss"
+    ],
+    "retainedTags": [],
+    "removedBuildPaths": [
+      "releases/ecs-20260915-01/clean-image.tar",
+      "releases/ecs-20260915-01/clean-image-r2.tar",
+      "releases/v0.2.8-20260916-01/image.tar",
+      "releases/v0.2.9-20260917-01/image.tar",
+      "releases/v0.2.10-20260917-01/image.tar",
+      "releases/v0.2.11-20260918-01/dist",
+      "releases/v0.2.12-20260922-01/payload.tar.gz",
+      "releases/v0.2.12-20260922-01/._dist",
+      "releases/v0.2.12-20260922-01/dist",
+      "releases/v0.2.12-20260922-01/backend",
+      "releases/v0.2.13-20260922-01/payload.tar.gz",
+      "releases/v0.2.13-20260922-01/backend",
+      "releases/v0.2.13-20260922-01/dist",
+      "releases/v0.2.14-20260923-01/release.tar.gz",
+      "releases/v0.2.14-20260923-01/backend",
+      "releases/v0.2.14-20260923-01/dist",
+      "releases/v0.2.14-20260923-01/__pycache__",
+      "releases/v0.2.15-20260923-01/release.tar.gz",
+      "releases/v0.2.15-20260923-01/dist",
+      "releases/v0.2.16-20261007-01/release.tar.gz",
+      "releases/v0.2.16-20261007-01/build",
+      "releases/v0.2.17-20261007-01/release.tar.gz",
+      "releases/v0.2.17-20261007-01/backend",
+      "releases/v0.2.17-20261007-01/frontend",
+      "releases/v0.2.17-20261007-01/candidate-patch.tar.gz",
+      "releases/v0.2.18-20261008-roles/backend",
+      "releases/v0.2.18-20261008-roles/frontend",
+      "releases/v0.2.18-20261008-roles/old-dist",
+      "releases/v0.2.18-20261008-roles/__pycache__",
+      "releases/v0.2.19-20261008-units-auto/release.tar.gz",
+      "releases/v0.2.19-20261008-units-auto/backend",
+      "releases/v0.2.19-20261008-units-auto/frontend",
+      "releases/v0.2.20-20261008-phase-prefix/backend"
+    ],
+    "removedBuildFileBytes": 532535994,
+    "diskBefore": {
+      "total": 214469423104,
+      "used": 169723707392,
+      "free": 44745715712
+    },
+    "diskAfter": {
+      "total": 214469423104,
+      "used": 169154375680,
+      "free": 45315047424
+    },
+    "diskFreeDeltaBytes": 569331712,
+    "memAvailableBeforeKiB": 6152160,
+    "memAvailableAfterKiB": 7061616,
+    "rollbackVersion": "0.2.21",
+    "rollbackImageAndConfigVerified": true,
+    "singleMainAndExistingWorker": true,
+    "productionHealthAfterCleanup": true
+  },
+  "final": {
+    "version": "0.2.22",
+    "currentImage": "sha256:9c1b66081b9f75c549c3ed49f0a75bedc5eed255059fb794ee62486ff065b504",
+    "publicBusinessReadbackAfterCleanup": true,
+    "migratedTasks": 2,
+    "preservedRows": 1000,
+    "preservedBuildingReviews": 82,
+    "report17Unchanged": true,
+    "workerUnchangedAndRunning": true,
+    "oldMainStoppedAndAutoRestartDisabled": true,
+    "rollback": "0.2.21",
+    "rollbackImageAndWorkerFilesPresent": true,
+    "disk": {
+      "total": 214469423104,
+      "used": 169155321856,
+      "free": 45314101248
+    },
+    "availableMemoryKiB": 6841640,
+    "runningCleanContainers": [
+      "clean-role-bulk-prod-app-1",
+      "clean-role-review-prod-worker-1"
+    ],
+    "retainedImageTags": [
+      "housing-cleaner:v0.2.22-role-bulk-oss",
+      "housing-cleaner:v0.2.21-role-review-final-oss"
+    ]
+  }
+}

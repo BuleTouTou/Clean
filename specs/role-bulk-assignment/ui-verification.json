@@ -1,0 +1,13 @@
+{
+  "uiExportRows": 4,
+  "bulkNames": 2,
+  "bulkPositions": 4,
+  "bulkHouses": 3,
+  "rosterRevisionBefore": 2,
+  "rosterRevisionAfter": 3,
+  "automaticDuplicateId": 111,
+  "onlyManualPeopleDisplayed": true,
+  "remainingManualPeople": 0,
+  "originalBuildingAndBusinessFieldsPreserved": true,
+  "auditContainsDepartmentEvidence": true
+}

@@ -128,10 +128,10 @@ def router(ready_user,owned_task):
             return safe(service.task_result,task)
 
     @routes.get('/api/tasks/{task_id}/roles')
-    def result(task_id: str,q: str=Query('',max_length=100),pending: bool=True,page: int=Query(1,ge=1),pageSize: int=Query(20,ge=1,le=50),user: User=Depends(ready_user)):
+    def result(task_id: str,q: str=Query('',max_length=100),pending: bool=True,page: int=Query(1,ge=1),pageSize: int=Query(20,ge=1,le=50),roles: list[str]=Query(default=[],max_length=8),user: User=Depends(ready_user)):
         task=owned_task(task_id,user)
         with mapping_jobs.result_operation(task):
-            return safe(service.task_result,task,q,pending,page,pageSize)
+            return safe(service.task_result,task,q,pending,page,pageSize,roles)
 
     @routes.get('/api/tasks/{task_id}/roles/positions')
     def positions(task_id: str,groupKey: str=Query(...,max_length=300),page: int=Query(1,ge=1),pageSize: int=Query(20,ge=1,le=50),user: User=Depends(ready_user)):

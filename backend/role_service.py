@@ -13,7 +13,7 @@ from sqlalchemy.exc import IntegrityError
 
 from .db import Base, get_engine, get_session_factory
 from .role_models import RoleGroup, RoleVersion, RoleUpload, RoleReceipt
-from .role_engine import analyze, identity, text
+from .role_engine import ROLES, analyze, identity, text
 
 def analyze_input(task, state=None):
     return analyze(task.get("role_source", task), task_headers(task), state)
@@ -344,12 +344,17 @@ def analyze_task(task,user,group_id=None,expected=None):
     task.pop('role_export',None)
     return result
 
-def task_result(task,q='',pending=True,page=1,page_size=20):
+def task_result(task,q='',pending=True,page=1,page_size=20,roles=None):
     check_task(task)
+    role_filter=set(roles or [])
+    if role_filter-set(ROLES):
+        raise RoleError('存在不支持的角色类型')
     result=task.get('role_analysis')
     if result is None:
         result=analyze_input(task,task.get('role_state'))
-    groups=[g for g in result['groups'] if (not q or q in g['name']) and (not pending or g.get('needsAction', bool(g['issues'])))]
+    groups=[g for g in result['groups'] if (not q or q in g['name'])
+            and (not pending or g.get('needsAction', bool(g['issues'])))
+            and (not role_filter or role_filter.intersection(g['roles']))]
     return {**{k:v for k,v in result.items() if k not in ('records','groups')},
         'groups': [{**g,'records':g['records'][:5]} for g in groups[(page-1)*page_size:page*page_size]],
         'total':len(groups),'page':page,'pageSize':page_size,'export':task.get('role_export')}

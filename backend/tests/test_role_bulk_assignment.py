@@ -181,3 +181,42 @@ def test_local_batch_refuses_a_new_roster_revision_without_partial_changes():
     with pytest.raises(service.RoleError, match='已更新'):
         service.replace_many(task, u, keys, target['key'], 1, group['revision'], False, uuid.uuid4().hex)
     assert task == before
+
+
+def test_role_filter_paginates_people_but_assignment_updates_every_role_and_project():
+    with TestClient(app) as client:
+        assert client.post('/api/auth/login', json={'username': 'admin', 'password': 'test-admin-password'}).status_code == 200
+        u, group, task, target, _ = setup_task()
+        task['role_source']['rows'][1]['维护人'] = '待分配甲'
+        task['role_source']['rows'].append({'_row': 4, '房源编号': '房3', '小区': '项目丙', '录入人': '待分配丙'})
+        service.analyze_task(task, u, group['id'], group['revision'])
+        core.TASKS[task['id']] = task
+        url = f'/api/tasks/{task["id"]}/roles'
+        original = deepcopy(task['role_analysis'])
+        filtered = client.get(url, params={'roles': '维护', 'pageSize': 1}).json()
+        assert filtered['total'] == 2 and len(filtered['groups']) == 1
+        second = client.get(url, params={'roles': '维护', 'pageSize': 1, 'page': 2}).json()
+        assert {g['name'] for g in filtered['groups'] + second['groups']} == {'待分配甲', '待分配乙'}
+        combined = client.get(url, params=[('roles', '维护'), ('roles', '录入')]).json()
+        assert combined['total'] == 3  # A person appearing in both roles appears once.
+        assert client.get(url, params={'roles': '图片'}).json()['total'] == 0
+        assert client.get(url, params={'roles': '维护', 'q': '丙'}).json()['total'] == 0
+        assert client.get(url, params={'roles': '未知角色'}).status_code == 400
+        assert client.get(url).json()['total'] == 3
+        assert task['role_analysis'] == original  # Filtering never narrows the analysis/export.
+        selected = client.get(url, params={'roles': '维护', 'q': '甲'}).json()
+        assert selected['groups'][0]['roles'] == ['录入', '维护']
+        assert selected['groups'][0]['positions'] == 3
+        assert selected['counts'] == combined['counts']  # Remaining work is always batch-wide.
+        body = {'groupKeys': [g['key'] for g in selected['groups']], 'targetKey': target['key'],
+                'analysisVersion': selected['analysisVersion'], 'revision': group['revision'],
+                'persist': False, 'requestKey': uuid.uuid4().hex}
+        changed = client.post(url + '/replace-batch', json=body)
+        assert changed.status_code == 200, changed.text
+        assert changed.json()['affectedPositions'] == 3
+        assert changed.json()['affectedHouses'] == 2
+        records = named(task['role_analysis'])
+        assert all(r['final'] == {'name': '在册甲', 'id': 12345, 'dept': '总公司门店A', 'code': '000A'}
+                   for r in records if r['original']['name'] == '待分配甲')
+        assert all(r['final']['name'] == r['original']['name'] for r in records if r['original']['name'] != '待分配甲')
+        assert client.get(url, params={'roles': '维护'}).json()['total'] == 1

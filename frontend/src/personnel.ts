@@ -36,7 +36,11 @@ export const personnel = {
   rule: (id: string, body: unknown) => personnelRequest<PersonnelGroup>(`/api/personnel/groups/${id}/rules`, json(body,'PUT')),
   prepare: (task: string) => personnelRequest<RoleAnalysis>(`/api/tasks/${task}/roles/prepare`, json({})),
   analyze: (task: string, groupId?: string, revision?: number) => personnelRequest<RoleAnalysis>(`/api/tasks/${task}/roles/analyze`, json({ groupId, revision })),
-  roles: (task: string, q='', pending=true, page=1) => personnelRequest<RoleAnalysis>(`/api/tasks/${task}/roles?${new URLSearchParams({ q, pending:String(pending), page:String(page) })}`),
+  roles: (task: string, q='', pending=true, page=1, roles: string[]=[]) => {
+    const query=new URLSearchParams({ q, pending:String(pending), page:String(page) });
+    for(const role of roles)query.append('roles',role);
+    return personnelRequest<RoleAnalysis>(`/api/tasks/${task}/roles?${query}`);
+  },
   replace: (task: string, body: Replacement) => personnelRequest<RoleAnalysis & { affectedHouses:number; affectedPositions:number }>(`/api/tasks/${task}/roles/replace`, json(body)),
   replaceBatch: (task: string, body: BatchReplacement) => personnelRequest<BatchReplacementResult>(`/api/tasks/${task}/roles/replace-batch`, json(body)),
   exportRoles: (task:string, body:unknown) => personnelRequest<ExportResponse>(`/api/tasks/${task}/roles/export`, json(body)),

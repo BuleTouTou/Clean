@@ -1,0 +1,14 @@
+{
+  "version": "0.2.23",
+  "sourceCommit": "76e7c942345c48c3978dcba72f18c5246d1dec53",
+  "staticUnitReviewEntryPublished": true,
+  "publicAssetHashesVerified": true,
+  "taskProcessNotRestarted": true,
+  "containerImage": "sha256:1cd7e9371bf487a11e9333ac560fe035fb29fad1ec46930e0ce940a379842c93",
+  "configuredImageForRecreate": "sha256:e2913f7672200649ea5e8a5c919a9bece32499539c101df892e7d7e015444807",
+  "business": {
+    "dictionaryVersion": 5,
+    "dictionarySeconds": 0.335,
+    "memoryGroupsReadable": true
+  }
+}

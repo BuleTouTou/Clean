@@ -1,0 +1,28 @@
+{
+  "version": "0.2.23",
+  "runtimeFilesVerified": 42,
+  "frontendUnitReviewEntry": true,
+  "taskProcessNotRestartedForUiPatch": true,
+  "businessAfterFinalCleanup": {
+    "dictionaryVersion": 5,
+    "dictionarySeconds": 0.27,
+    "memoryGroupsReadable": true
+  },
+  "rollback": "0.2.22",
+  "rollbackAndOldTasksRunning": true,
+  "workerUnchanged": true,
+  "temporaryDatabaseRemoved": true,
+  "removedCandidateImages": [],
+  "additionalBuildBytesRemoved": 1616430,
+  "diskBefore": {
+    "total": 214469423104,
+    "used": 180830863360,
+    "free": 33638559744
+  },
+  "diskAfter": {
+    "total": 214469423104,
+    "used": 180829171712,
+    "free": 33640251392
+  },
+  "resourceIssue": "Docker predefined address pools are full; unrelated networks were preserved"
+}

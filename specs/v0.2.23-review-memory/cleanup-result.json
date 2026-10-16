@@ -1,0 +1,33 @@
+{
+  "removed": [
+    "container:clean-role-review-prod-app-1",
+    "/srv/xiaoniu/beijing/clean/releases/v0.2.23-20261016-review-memory/build",
+    "/tmp/clean-v023-release.tar.gz",
+    "/tmp/clean-v023-release-r2.tar.gz",
+    "/tmp/clean-v023-preflight.py",
+    "/srv/xiaoniu/beijing/clean/releases/v0.2.21-20261012-role-review/backend",
+    "/srv/xiaoniu/beijing/clean/releases/v0.2.21-20261012-role-review/frontend"
+  ],
+  "retained": [],
+  "removedBuildAndPackageBytes": 5962667,
+  "diskBefore": {
+    "total": 214469423104,
+    "used": 179902840832,
+    "free": 34566582272
+  },
+  "diskAfter": {
+    "total": 214469423104,
+    "used": 179896532992,
+    "free": 34572890112
+  },
+  "rollback": "0.2.22",
+  "oldTasksServiceStillRunning": true,
+  "workerUnchanged": true,
+  "publicBusinessReadsAfterCleanup": {
+    "dictionaryVersion": 5,
+    "dictionarySeconds": 0.257,
+    "memoryGroupsReadable": true
+  },
+  "temporaryDatabaseRemoved": true,
+  "resourceIssue": "Docker predefined network address pools are full; test used no network and other projects were not changed"
+}

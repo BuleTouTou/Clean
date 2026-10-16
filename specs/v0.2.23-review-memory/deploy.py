@@ -37,12 +37,25 @@ if __name__=='__main__':
  subprocess.run(['docker','build','-f',str(R/'Dockerfile'),'-t',IMAGE,str(R/'build')],check=True)
  # Only the two new memory tables and Alembic marker are added to production.
  compose('run','--rm','--no-deps','app','python','-m','alembic','-c','backend/alembic.ini','upgrade','head')
- # Full write-path verification uses a separate schema, disabled storage and no worker.
- smoke=['docker','compose','-p','clean-review-memory-prod','-f',str(R/'compose.release.json'),'run','--rm','--no-deps','-e','DB_SCHEMA=clean_memory_verify_20261016','-e','STORAGE_BACKEND=disabled','-e','LEGACY_CLEAN_UPSTREAM=','app']
- subprocess.run(smoke+['python','-m','alembic','-c','backend/alembic.ini','upgrade','head'],check=True)
- result=subprocess.check_output(smoke+['python','/release/cloud_smoke.py'],text=True)
- (R/'cloud-smoke.log').write_text(result)
- assert '"estateBuildingUnitReused": 3' in result,result
+ # Use an ephemeral PostgreSQL container: the production role correctly cannot create schemas.
+ verify_net='clean-memory-verify-20261016';verify_db='clean-memory-verify-db'
+ assert not out('docker','ps','-aq','--filter','name=^/'+verify_db+'$')
+ subprocess.run(['docker','network','create','--internal',verify_net],check=True,capture_output=True)
+ try:
+  pg_image=inspect('1Panel-postgresql-ewaR')['Config']['Image']
+  subprocess.run(['docker','run','-d','--name',verify_db,'--network',verify_net,'--memory','256m','--tmpfs','/verify-pgdata:rw,size=128m','-e','PGDATA=/verify-pgdata','-e','POSTGRES_HOST_AUTH_METHOD=trust',pg_image],check=True,capture_output=True)
+  for attempt in range(30):
+   if subprocess.run(['docker','exec',verify_db,'pg_isready','-U','postgres'],capture_output=True).returncode==0:break
+   time.sleep(1)
+  else:raise RuntimeError('Isolated PostgreSQL did not become ready')
+  smoke=['docker','run','--rm','--network',verify_net,'--env-file',str(R/'.env.production'),'-e','DATABASE_URL=postgresql+psycopg://postgres@'+verify_db+':5432/postgres','-e','DB_SCHEMA=clean_memory_verify_20261016','-e','PHONE_WORKER_ENABLED=false','-e','STORAGE_BACKEND=disabled','-e','LEGACY_CLEAN_UPSTREAM=','-v',str(R)+':/release',IMAGE]
+  subprocess.run(smoke+['python','-m','alembic','-c','backend/alembic.ini','upgrade','head'],check=True)
+  result=subprocess.check_output(smoke+['python','/release/cloud_smoke.py'],text=True)
+  (R/'cloud-smoke.log').write_text(result)
+  assert '\"estateBuildingUnitReused\": 3' in result,result
+ finally:
+  subprocess.run(['docker','rm','-f','-v',verify_db],check=True,capture_output=True)
+  subprocess.run(['docker','network','rm',verify_net],check=True,capture_output=True)
  compose('up','-d','--no-build','--wait','--wait-timeout','90')
  candidate=verify('http://127.0.0.1:18773')
  # Runtime file hashes prove the intended backend and frontend are being served.

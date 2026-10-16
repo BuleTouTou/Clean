@@ -6,6 +6,7 @@ import MemoryStatus from "../components/MemoryStatus.vue";
 import RoleReview from "../components/RoleReview.vue";
 import { exportByRoleMode, stepAfterCleaning, type RoleExportMode } from "../role-export";
 import { personnel, requestKeys } from "../personnel";
+import UnitReview from "../components/UnitReview.vue";
 import UnitAnalysis from "../components/UnitAnalysis.vue";
 import EstateDictionarySearch from "../components/EstateDictionarySearch.vue";
 import { checkMapping, recoverMappingStatus, waitForMapping } from "../mapping";
@@ -196,10 +197,18 @@ function clearReviews() {
   sessionStorage.removeItem(REVIEW_TASK_KEY);
 }
 
+function openUnitReview() {
+  roleMode.value = null;
+  sessionStorage.removeItem(ROLE_MODE_KEY);
+  roleDrafts.value = {};
+  step.value = 10;
+}
+
 function goBack() {
-  if (unitBlocked.value) { message.warning("请等待单元自动处理完成"); return; }
+  if (unitBlocked.value) { message.warning("请先完成单元处理，保存或放弃未保存的修改"); return; }
   if (busy.value || exportResult.value) return;
   if (step.value === 7) { step.value = legacyRoleFlow.value ? 5 : 9; return; }
+  if (step.value === 10) { step.value = 9; return; }
   if (step.value === 9 || step.value === 6) { step.value = 5; return; }
   if (step.value > 1) step.value -= 1;
 }
@@ -685,7 +694,7 @@ async function exportFile(cleanOnly: boolean) {
     <n-tag v-if="taskId" type="info" round>任务 {{ taskId }}</n-tag>
   </div>
 
-  <MemoryStatus v-if="taskId && step >= 4 && step <= 7" :key="`${taskId}:${step}`" :task-id="taskId" />
+  <MemoryStatus v-if="taskId && [4,5,6,7,9,10].includes(step)" :key="`${taskId}:${step}`" :task-id="taskId" />
   <n-spin :show="busy" :description="mappingStage || uploadStage || undefined">
     <div v-if="step !== 8" class="mb-4"><n-button :disabled="busy || step === 1 || !!exportResult" @click="goBack">返回上一步</n-button></div>
     <n-card v-if="step === 1" title="创建清洗批次" class="shadow-sm">
@@ -878,6 +887,7 @@ async function exportFile(cleanOnly: boolean) {
 
     <n-card v-else-if="step === 9" title="是否完善角色人信息" class="shadow-sm">
       <p class="mb-5 text-slate-600">楼盘、栋座和单元清洗已完成。请选择本次是否需要匹配人员花名册。</p>
+      <n-button v-if="unitRulesEnabled" class="mb-5" @click="openUnitReview">人工复核单元并保存确认记忆</n-button>
       <div class="grid gap-4 lg:grid-cols-2">
         <section class="rounded-lg border border-slate-200 p-5">
           <h2 class="mb-2 text-lg font-semibold">不完善角色人，直接导出</h2>
@@ -892,6 +902,7 @@ async function exportFile(cleanOnly: boolean) {
       </div>
     </n-card>
     <RoleReview v-else-if="step === 8" :key="taskId" :task-id="taskId" :drafts="roleDrafts" @done="step = 7" @skip="chooseRoleMode('original')" @back="step = 5" @busy="busy = $event" />
+    <UnitReview v-else-if="step === 10 && unitRulesEnabled" :key="taskId" :task-id="taskId" @blocked="value => unitBlocked = value" @complete="summary => { unitSummary = summary; step = stepAfterCleaning(legacyRoleFlow, roleMode); }" @refresh="unitSummary = null; restoreMapping(taskId)" />
     <UnitAnalysis v-else-if="step === 6 && unitRulesEnabled" :key="taskId" :task-id="taskId" @blocked="value => unitBlocked = value" @complete="summary => { unitSummary = summary; step = stepAfterCleaning(legacyRoleFlow, roleMode); }" />
 
     <n-card v-else title="导出结果" class="shadow-sm">
@@ -902,6 +913,7 @@ async function exportFile(cleanOnly: boolean) {
       </div>
       <div class="flex justify-end">
         <n-space v-if="!exportResult">
+          <n-button v-if="unitRulesEnabled" @click="openUnitReview">人工复核单元并保存确认记忆</n-button>
           <n-button v-if="!legacyRoleFlow" @click="step = 9">重新选择是否完善角色人</n-button>
           <n-button type="primary" @click="exportFile(false)">导出全部数据</n-button>
           <n-button secondary @click="exportFile(true)">仅导出无阻断异常</n-button>

@@ -128,7 +128,7 @@ async function refreshDictionary() {
 
 <template>
   <n-card title="单元复核" class="shadow-sm">
-    <n-alert class="mb-4">数字只统一写法，保留单元编号。字典为“无单元”时，导入用0单元；源1单元转0须整批该栋只有一个已知单元。未核验记录可保留异常后导出。</n-alert>
+    <n-alert class="mb-4">数字只统一写法，保留单元编号。字典为“无单元”时，导入用0单元；拆分来源不能仅凭当前文件将1单元转0，须核实完整来源并填写依据。开启复用时，成功保存的人工确认会记住；未核验记录可保留异常后导出。</n-alert>
     <n-alert v-if="error" type="error" class="mb-4">{{ error }} <n-button size="small" @click="ready ? load() : initialize()">重试</n-button></n-alert>
     <div v-if="summary" class="mb-5 flex flex-wrap gap-3">
       <n-tag type="success">自动通过 {{ summary.auto }} 行</n-tag>
@@ -179,7 +179,7 @@ async function refreshDictionary() {
     <div class="mt-5 flex flex-wrap justify-end gap-3">
       <n-button v-if="dirtyCount" :disabled="busy" @click="discardDrafts">放弃 {{ dirtyCount }} 组未保存修改并重新加载</n-button>
       <n-button :disabled="busy || !dirtyCount" @click="save()">保存 {{ dirtyCount }} 组修改</n-button>
-      <n-button type="primary" :disabled="busy || !ready || !!dirtyCount || !!error" @click="continueToExport">保留未解决异常并进入导出</n-button>
+      <n-button type="primary" :disabled="busy || !ready || !!dirtyCount || !!error" @click="continueToExport">完成单元复核并继续</n-button>
     </div>
   </n-card>
   <n-modal v-model:show="showRefresh" preset="card" title="采用新版字典重新分析" class="!w-[min(580px,95vw)]" :mask-closable="false">

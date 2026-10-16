@@ -37,6 +37,8 @@ from . import mapping_jobs, upload_jobs
 
 class TaskRequest(BaseModel):
     kind: Literal["sale", "rent"]
+    memoryEnabled: bool = True
+    sourceGroupId: str | None = None
 
 
 class TaskBody(BaseModel):
@@ -105,7 +107,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="房源数据清洗工具",
-    version="0.2.22",
+    version="0.2.23",
     description="本地运行的北京房源数据清洗服务",
     lifespan=lifespan,
 )
@@ -325,7 +327,7 @@ def create_task(body: TaskRequest, user: User = Depends(ready_user)) -> dict[str
             raise ValueError("缺少基础文件：" + "、".join(missing))
         info = legacy.template_info(body.kind)
         task_id = legacy.uuid.uuid4().hex[:12]
-        legacy.TASKS[task_id] = {
+        new_task = {
             "id": task_id,
             "user_id": user.id,
             "username": user.username,
@@ -336,6 +338,12 @@ def create_task(body: TaskRequest, user: User = Depends(ready_user)) -> dict[str
             "entrust_date": str(date.today()),
             "template_signature": info["signature"],
         }
+        from . import review_memory
+        if body.kind == "sale" and ("memoryEnabled" in body.model_fields_set or "sourceGroupId" in body.model_fields_set):
+            if body.memoryEnabled and not body.sourceGroupId:
+                raise ValueError("请选择或新建资料来源组；也可关闭本次复用")
+            review_memory.attach(new_task, body.sourceGroupId, body.memoryEnabled)
+        legacy.TASKS[task_id]=new_task
         return {"taskId": task_id, "headers": info["headers"], "unitRulesEnabled": bool(legacy.TASKS[task_id].get("unit_rules_version"))}
     except Exception as exc:
         fail(exc)
@@ -490,8 +498,11 @@ def review(body: ReviewRequest, user: User = Depends(ready_user)) -> dict[str, b
     try:
         task = owned_task(body.taskId, user)
         with mapping_jobs.result_operation(task):
-            legacy.apply_estate_selections(task, body.selected, body.selectionMethods)
-            task["entrust_date"] = body.entrustDate or task["entrust_date"]
+            from .review_memory import atomic
+            def save(trial):
+                legacy.apply_estate_selections(trial, body.selected, body.selectionMethods)
+                trial["entrust_date"] = body.entrustDate or trial["entrust_date"]
+            atomic(task,save)
             legacy.save_rules(task)
             return {"ok": True}
     except Exception as exc:
@@ -513,8 +524,11 @@ def building_confirm(body: ReviewRequest, user: User = Depends(ready_user)) -> d
     try:
         task = owned_task(body.taskId, user)
         with mapping_jobs.result_operation(task):
-            legacy.confirm_buildings(task, body.selected, body.buildingSelectionKinds)
-            task["entrust_date"] = body.entrustDate or task["entrust_date"]
+            from .review_memory import atomic
+            def save(trial):
+                legacy.confirm_buildings(trial, body.selected, body.buildingSelectionKinds)
+                trial["entrust_date"] = body.entrustDate or trial["entrust_date"]
+            atomic(task,save)
             if body.persistRules:
                 legacy.save_rules(task)
             task["manual_review_complete"]="building_reviews" in task and all(item.get("confirmed") for item in task["building_reviews"])
@@ -581,6 +595,8 @@ from .dictionary_api import router as dictionary_router
 app.include_router(dictionary_router(ready_user, admin_user))
 from .role_api import router as role_router
 app.include_router(role_router(ready_user, owned_task))
+from .memory_api import router as memory_router
+app.include_router(memory_router(ready_user, owned_task))
 
 
 class ApplicationStaticFiles(StaticFiles):

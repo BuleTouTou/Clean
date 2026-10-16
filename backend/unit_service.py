@@ -119,6 +119,8 @@ def analyze(task, progress=None):
             if cache_key not in decision_cache:
                 decision_cache[cache_key] = unit_rules.decide(raw, ctx["dictionaryUnits"], count["units"], unknown, ctx["covered"])
             result = dict(decision_cache[cache_key])
+            if task.get("memory_scoped") and unit_rules.identity(raw)=="1" and unit_rules.identity(result.get("final",""))=="0":
+                result.update(final=unit_rules.formatted(raw),status="pending",rule="source-completeness-unverified",basis="拆分来源不能证明整栋单元完整，请核实",issues=["来源完整性待核实"])
             if ctx["buildingIssues"] and not ctx["building"]:
                 result.update(basis="楼盘或栋座尚未唯一确认，单元仅规范写法", rule="identity-unconfirmed")
             groups[digest] = {**ctx, **result, "key": digest, "rows": [], "sourceUnits": sorted(count["units"]),
@@ -131,8 +133,15 @@ def analyze(task, progress=None):
     analysis = {"groups": groups, "rowKeys": row_keys, "stats": stats,
                 "dictionaryVersion": core.dictionary_version_metadata(task), "ruleVersion": unit_rules.VERSION}
     # Publish the full analysis only after success, so failed jobs cannot leave partial results.
-    task["unit_analysis"] = analysis
-    task["unit_confirmations"] = {}
+    trial=dict(task)
+    trial["unit_analysis"] = analysis
+    trial["unit_confirmations"] = {}
+    for key in ("memory_usage","memory_conflicts"):
+        if key in task: trial[key]=copy.deepcopy(task[key])
+    from .review_memory import apply_units
+    apply_units(trial)
+    for key in ("unit_analysis","unit_confirmations","memory_usage","memory_conflicts"):
+        if key in trial: task[key]=trial[key]
     return analysis
 
 
@@ -212,6 +221,8 @@ def confirm(task, changes, actor, revision=None):
                 value = "0单元"
         if mode != "unmatched" and unit_rules.identity(value)=="0":
             value="0单元"
+            if task.get("memory_scoped") and unit_rules.identity(group["rawUnit"])=="1" and (mode!="manual" or not evidence):
+                raise ValueError("拆分来源的1转0须人工核实完整来源，并填写核实依据")
             if unit_rules.identity(group["rawUnit"])=="1" and not (unit_rules.dictionary_profile(tuple(group["dictionaryUnits"]))["zeroOnly"] and group["sourceUnits"]==["1"] and group["unknownCount"]==0):
                 raise ValueError("1单元转0单元须字典明确无单元且整批该栋只有一个已知单元")
         if mode == "manual" and (not value or not evidence):
@@ -228,6 +239,8 @@ def confirm(task, changes, actor, revision=None):
         old = saved.get(key, {})
         # Retries with identical decisions preserve the original confirmation timestamp.
         if any(old.get(k) != value[k] for k in ("mode", "value", "evidence")):
+            if old.get("memoryId"):
+                task.get("memory_usage",{}).pop(old["memoryId"],None)
             saved[key] = value
             changed=True
     if changed:

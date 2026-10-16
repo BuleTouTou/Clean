@@ -157,8 +157,9 @@ def router(ready_user):
         try:
             task = task_for(task_id, user)
             with mapping_jobs.result_operation(task):
-                unit_service.confirm(task, {k: v.model_dump() for k, v in body.changes.items()},
-                                     f"{user.username} {user.name}", body.revision)
+                from .review_memory import atomic
+                atomic(task,lambda trial: unit_service.confirm(trial, {k: v.model_dump() for k, v in body.changes.items()},
+                                     f"{user.username} {user.name}", body.revision))
                 return {"revision": task.get("unit_review_revision", 0), "summary": unit_service.summary(task)}
         except Exception as exc:
             fail(exc)

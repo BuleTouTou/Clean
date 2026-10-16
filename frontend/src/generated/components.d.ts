@@ -5,7 +5,7 @@
 /* oxlint-disable */
 /* oxcformat-ignore */
 /**
- * 房源数据清洗工具 - version 0.2.17
+ * 房源数据清洗工具 - version 0.2.23
  *
  * 本地运行的北京房源数据清洗服务
  *
@@ -82,6 +82,20 @@ export interface AliasRequest {
 
   acknowledgedConflicts?: string[];
 }
+export interface AnalyzeBody {
+  /**
+   * Groupid
+   * ---
+   */
+
+  groupId?: string | null;
+  /**
+   * Revision
+   * ---
+   */
+
+  revision?: number | null;
+}
 export interface ArtifactView {
   /**
    * Id
@@ -124,6 +138,44 @@ export interface Backend__phone_api__ExportRequest {
 
   status?: string;
 }
+export interface BatchReplaceBody {
+  /**
+   * Groupkeys
+   * ---
+   */
+
+  groupKeys: string[];
+  /**
+   * Targetkey
+   * ---
+   */
+
+  targetKey: string;
+  /**
+   * Analysisversion
+   * ---
+   */
+
+  analysisVersion: number;
+  /**
+   * Revision
+   * ---
+   */
+
+  revision: number;
+  /**
+   * Persist
+   * ---
+   */
+
+  persist?: boolean;
+  /**
+   * Requestkey
+   * ---
+   */
+
+  requestKey: string;
+}
 export interface Body_dictionaryImportPreview {
   /**
    * Estatefile
@@ -163,6 +215,14 @@ export interface Body_phoneUpload {
    */
 
   clientKey: string;
+}
+export interface Body_upload_api_personnel_uploads__kind__post {
+  /**
+   * File
+   * ---
+   */
+
+  file: string;
 }
 export interface CalibrationCompleteRequest {
   /**
@@ -236,6 +296,26 @@ export interface ChangePasswordRequest {
 
   newPassword: string;
 }
+export interface ChangeRequest {
+  /**
+   * Revision
+   * ---
+   */
+
+  revision: number;
+  /**
+   * Id
+   * ---
+   */
+
+  id: string;
+  /**
+   * Disabled
+   * ---
+   */
+
+  disabled?: boolean;
+}
 export interface CloneRequest {
   /**
    * Clientkey
@@ -243,6 +323,58 @@ export interface CloneRequest {
    */
 
   clientKey: string;
+}
+export interface CommitUpload {
+  /**
+   * Uploadid
+   * ---
+   */
+
+  uploadId: string;
+  /**
+   * Revision
+   * ---
+   */
+
+  revision: number;
+  /**
+   * Sheet
+   * ---
+   */
+
+  sheet: string;
+  /**
+   * Headerrow
+   * ---
+   */
+
+  headerRow?: number;
+  /**
+   * Mapping
+   * ---
+   */
+
+  mapping: Record<string, string>;
+  /**
+   * Requestkey
+   * ---
+   */
+
+  requestKey: string;
+}
+export interface CreateGroup {
+  /**
+   * Name
+   * ---
+   */
+
+  name: string;
+  /**
+   * Source
+   * ---
+   */
+
+  source: string;
 }
 export interface CreateUserRequest {
   /**
@@ -298,6 +430,34 @@ export interface Event {
 
   actor: number;
 }
+export interface ExportRolesBody {
+  /**
+   * Analysisversion
+   * ---
+   */
+
+  analysisVersion: number;
+  /**
+   * Cleanonly
+   * ---
+   */
+
+  cleanOnly?: boolean;
+  /**
+   * Requestkey
+   * ---
+   */
+
+  requestKey: string;
+}
+export interface GroupRequest {
+  /**
+   * Name
+   * ---
+   */
+
+  name: string;
+}
 export interface History {
   /**
    * Items
@@ -311,6 +471,20 @@ export interface History {
    */
 
   total: number;
+}
+export interface ImportRequest {
+  /**
+   * Revision
+   * ---
+   */
+
+  revision: number;
+  /**
+   * Reportid
+   * ---
+   */
+
+  reportId: number;
 }
 export interface LedgerEntry {
   /**
@@ -866,6 +1040,50 @@ export interface PublishRequest {
 
   resolutions?: Record<string, Resolution>;
 }
+export interface ReplaceBody {
+  /**
+   * Groupkey
+   * ---
+   */
+
+  groupKey: string;
+  /**
+   * Targetkey
+   * ---
+   */
+
+  targetKey: string;
+  /**
+   * Analysisversion
+   * ---
+   */
+
+  analysisVersion: number;
+  /**
+   * Revision
+   * ---
+   */
+
+  revision: number;
+  /**
+   * Persist
+   * ---
+   */
+
+  persist?: boolean;
+  /**
+   * Confirm
+   * ---
+   */
+
+  confirm?: boolean;
+  /**
+   * Requestkey
+   * ---
+   */
+
+  requestKey: string;
+}
 export interface ResetPasswordRequest {
   /**
    * Initialpassword
@@ -971,6 +1189,44 @@ export interface RowView {
    */
 
   label: string;
+}
+export interface RuleBody {
+  /**
+   * Revision
+   * ---
+   */
+
+  revision: number;
+  /**
+   * Stage
+   * ---
+   */
+
+  stage?: 'assignments' | 'aliases';
+  /**
+   * Original
+   * ---
+   */
+
+  original: string;
+  /**
+   * Targetkey
+   * ---
+   */
+
+  targetKey?: string;
+  /**
+   * Active
+   * ---
+   */
+
+  active?: boolean;
+  /**
+   * Requestkey
+   * ---
+   */
+
+  requestKey: string;
 }
 export interface SelectRequest {
   /**
@@ -1111,6 +1367,18 @@ export interface TaskRequest {
    */
 
   kind: 'sale' | 'rent';
+  /**
+   * Memoryenabled
+   * ---
+   */
+
+  memoryEnabled?: boolean;
+  /**
+   * Sourcegroupid
+   * ---
+   */
+
+  sourceGroupId?: string | null;
 }
 export interface TaskView {
   /**

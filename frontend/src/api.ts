@@ -172,7 +172,7 @@ export const api = {
   dictionaryVersions: () => dictionaryRequest<{ items: DictionarySourceVersion[] }>("/api/dictionary/versions"),
   restoreDictionaryPreview: (id: number) => dictionaryRequest<DictionaryImportPreview>(`/api/dictionary/versions/${encodeURIComponent(String(id))}/restore-preview`, { method: "POST" }),
   status: () => send<Record<string, unknown>>(generated.getStatus()),
-  createTask: (kind: BatchKind) => send<{ taskId: string; headers: string[]; unitRulesEnabled?: boolean }>(generated.createTask({ data: { kind } })),
+  createTask: (kind: BatchKind, memoryEnabled = false, sourceGroupId?: string) => request<{ taskId: string; headers: string[]; unitRulesEnabled?: boolean }>("/api/task", { method: "POST", body: JSON.stringify({ kind, memoryEnabled, sourceGroupId }) }),
   upload: uploadFile,
   selectSheet: (taskId: string, sheet: SheetInfo) => send<SelectSheetResponse>(generated.selectSheet({ data: { taskId, sheet: sheet.name, headerRow: sheet.headerRow } })),
   mapping: (taskId: string, mapping: Record<string, string>) => send<MappingResponse>(generated.saveMapping({ params: {}, data: { taskId, mapping } })),

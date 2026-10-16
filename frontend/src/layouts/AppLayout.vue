@@ -16,12 +16,13 @@ import { authState, logout } from "../auth";
 const route = useRoute();
 const router = useRouter();
 const publicPage = computed(() => ["/login", "/change-password"].includes(route.path));
-const menu = computed(() => route.path.startsWith("/personnel") ? "personnel" : route.path.startsWith("/phone-detection") ? "phone" : route.path.startsWith("/estate-dictionary") ? "dictionary" : route.path.startsWith("/users") ? "users" : route.path.startsWith("/reports") ? "reports" : "task");
+const menu = computed(() => route.path.startsWith("/review-memory") ? "memory" : route.path.startsWith("/personnel") ? "personnel" : route.path.startsWith("/phone-detection") ? "phone" : route.path.startsWith("/estate-dictionary") ? "dictionary" : route.path.startsWith("/users") ? "users" : route.path.startsWith("/reports") ? "reports" : "task");
 const menuOptions = computed(() => [
   { label: () => h(RouterLink, { to: "/phone-detection" }, { default: () => "号码检测" }), key: "phone" },
   { label: () => h(RouterLink, { to: "/personnel" }, { default: () => "人员资料" }), key: "personnel" },
   { label: () => h(RouterLink, { to: "/" }, { default: () => "数据清洗" }), key: "task" },
   { label: () => h(RouterLink, { to: "/estate-dictionary" }, { default: () => "楼盘字典" }), key: "dictionary" },
+  { label: () => h(RouterLink, { to: "/review-memory" }, { default: () => "确认记忆" }), key: "memory" },
   { label: () => h(RouterLink, { to: "/reports" }, { default: () => "历史报告" }), key: "reports" },
   ...(authState.user?.role === "admin"
     ? [{ label: () => h(RouterLink, { to: "/users" }, { default: () => "用户管理" }), key: "users" }]
@@ -38,7 +39,7 @@ const themeOverrides: GlobalThemeOverrides = {
 };
 
 function navigate(key: string) {
-  router.push(key === "personnel" ? "/personnel" : key === "phone" ? "/phone-detection" : key === "dictionary" ? "/estate-dictionary" : key === "reports" ? "/reports" : key === "users" ? "/users" : "/");
+  router.push(key === "memory" ? "/review-memory" : key === "personnel" ? "/personnel" : key === "phone" ? "/phone-detection" : key === "dictionary" ? "/estate-dictionary" : key === "reports" ? "/reports" : key === "users" ? "/users" : "/");
 }
 
 async function signOut() {

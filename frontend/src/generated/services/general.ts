@@ -5,7 +5,7 @@
 /* oxlint-disable */
 /* oxcformat-ignore */
 /**
- * 房源数据清洗工具 - version 0.2.17
+ * 房源数据清洗工具 - version 0.2.23
  *
  * 本地运行的北京房源数据清洗服务
  *
@@ -538,6 +538,10 @@ interface createTaskExtraConfig {
  * type RequestBody = {
  *   // [title] Kind
  *   kind: "sale" | "rent"
+ *   // [title] Memoryenabled
+ *   memoryEnabled?: boolean
+ *   // [title] Sourcegroupid
+ *   sourceGroupId?: string | null
  * }
  * ```
  *
@@ -1923,5 +1927,474 @@ export function getUnitReviewDetail<
     url,
     data,
     method: 'GET'
+  });
+}
+
+interface listReviewMemoryGroupsExtraConfig {}
+/**
+ * ---
+ *
+ * [GET] Groups
+ *
+ * **path:** /api/review-memory/groups
+ *
+ * ---
+ *
+ * **Response**
+ * ```ts
+ * type Response = null
+ * ```
+ *
+ */
+export function listReviewMemoryGroups<Config extends Alova2MethodConfig<null> & listReviewMemoryGroupsExtraConfig>(
+  config?: Config
+): Alova2Method<ExtractResponded<Config, 'listReviewMemoryGroups', null>> {
+  const { url, data, mergedConfig } = buildPayload(
+    '/api/review-memory/groups',
+    generalDefaultConfig,
+    listReviewMemoryGroups.name,
+    config
+  );
+  return alovaInstance.Request<ExtractResponded<Config, 'listReviewMemoryGroups', null>>({
+    ...mergedConfig,
+    url,
+    data,
+    method: 'GET'
+  });
+}
+
+interface createReviewMemoryGroupExtraConfig {
+  data: ComponentTypes.GroupRequest;
+}
+/**
+ * ---
+ *
+ * [POST] Create
+ *
+ * **path:** /api/review-memory/groups
+ *
+ * ---
+ *
+ * **RequestBody**
+ * ```ts
+ * type RequestBody = {
+ *   // [title] Name
+ *   name: string
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Response**
+ * ```ts
+ * type Response = null
+ * ```
+ *
+ */
+export function createReviewMemoryGroup<Config extends Alova2MethodConfig<null> & createReviewMemoryGroupExtraConfig>(
+  config: Config
+): Alova2Method<ExtractResponded<Config, 'createReviewMemoryGroup', null>> {
+  const { url, data, mergedConfig } = buildPayload(
+    '/api/review-memory/groups',
+    generalDefaultConfig,
+    createReviewMemoryGroup.name,
+    config
+  );
+  return alovaInstance.Request<ExtractResponded<Config, 'createReviewMemoryGroup', null>>({
+    ...mergedConfig,
+    url,
+    data,
+    method: 'POST'
+  });
+}
+
+interface getReviewMemoryGroupExtraConfig {
+  pathParams: {
+    /**
+     * Gid
+     * ---
+     */
+
+    gid: string;
+  };
+  params: {
+    /**
+     * Q
+     * ---
+     */
+
+    q?: string;
+  };
+}
+/**
+ * ---
+ *
+ * [GET] Detail
+ *
+ * **path:** /api/review-memory/groups/{gid}
+ *
+ * ---
+ *
+ * **Path Parameters**
+ * ```ts
+ * type PathParameters = {
+ *   // [title] Gid
+ *   gid: string
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Query Parameters**
+ * ```ts
+ * type QueryParameters = {
+ *   // [title] Q
+ *   q?: string
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Response**
+ * ```ts
+ * type Response = null
+ * ```
+ *
+ */
+export function getReviewMemoryGroup<Config extends Alova2MethodConfig<null> & getReviewMemoryGroupExtraConfig>(
+  config: Config
+): Alova2Method<ExtractResponded<Config, 'getReviewMemoryGroup', null>> {
+  const { url, data, mergedConfig } = buildPayload(
+    '/api/review-memory/groups/{gid}',
+    generalDefaultConfig,
+    getReviewMemoryGroup.name,
+    config
+  );
+  return alovaInstance.Request<ExtractResponded<Config, 'getReviewMemoryGroup', null>>({
+    ...mergedConfig,
+    url,
+    data,
+    method: 'GET'
+  });
+}
+
+interface changeReviewMemoryExtraConfig {
+  pathParams: {
+    /**
+     * Gid
+     * ---
+     */
+
+    gid: string;
+  };
+  data: ComponentTypes.ChangeRequest;
+}
+/**
+ * ---
+ *
+ * [PUT] Change
+ *
+ * **path:** /api/review-memory/groups/{gid}
+ *
+ * ---
+ *
+ * **Path Parameters**
+ * ```ts
+ * type PathParameters = {
+ *   // [title] Gid
+ *   gid: string
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **RequestBody**
+ * ```ts
+ * type RequestBody = {
+ *   // [title] Revision
+ *   revision: number
+ *   // [title] Id
+ *   id: string
+ *   // [title] Disabled
+ *   disabled?: boolean
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Response**
+ * ```ts
+ * type Response = null
+ * ```
+ *
+ */
+export function changeReviewMemory<Config extends Alova2MethodConfig<null> & changeReviewMemoryExtraConfig>(
+  config: Config
+): Alova2Method<ExtractResponded<Config, 'changeReviewMemory', null>> {
+  const { url, data, mergedConfig } = buildPayload(
+    '/api/review-memory/groups/{gid}',
+    generalDefaultConfig,
+    changeReviewMemory.name,
+    config
+  );
+  return alovaInstance.Request<ExtractResponded<Config, 'changeReviewMemory', null>>({
+    ...mergedConfig,
+    url,
+    data,
+    method: 'PUT'
+  });
+}
+
+interface getTaskReviewMemoryExtraConfig {
+  pathParams: {
+    /**
+     * Task Id
+     * ---
+     */
+
+    task_id: string;
+  };
+}
+/**
+ * ---
+ *
+ * [GET] Task Detail
+ *
+ * **path:** /api/review-memory/tasks/{task_id}
+ *
+ * ---
+ *
+ * **Path Parameters**
+ * ```ts
+ * type PathParameters = {
+ *   // [title] Task Id
+ *   task_id: string
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Response**
+ * ```ts
+ * type Response = null
+ * ```
+ *
+ */
+export function getTaskReviewMemory<Config extends Alova2MethodConfig<null> & getTaskReviewMemoryExtraConfig>(
+  config: Config
+): Alova2Method<ExtractResponded<Config, 'getTaskReviewMemory', null>> {
+  const { url, data, mergedConfig } = buildPayload(
+    '/api/review-memory/tasks/{task_id}',
+    generalDefaultConfig,
+    getTaskReviewMemory.name,
+    config
+  );
+  return alovaInstance.Request<ExtractResponded<Config, 'getTaskReviewMemory', null>>({
+    ...mergedConfig,
+    url,
+    data,
+    method: 'GET'
+  });
+}
+
+interface cancelTaskReviewMemoryExtraConfig {
+  pathParams: {
+    /**
+     * Task Id
+     * ---
+     */
+
+    task_id: string;
+  };
+}
+/**
+ * ---
+ *
+ * [POST] Cancel
+ *
+ * **path:** /api/review-memory/tasks/{task_id}/cancel
+ *
+ * ---
+ *
+ * **Path Parameters**
+ * ```ts
+ * type PathParameters = {
+ *   // [title] Task Id
+ *   task_id: string
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Response**
+ * ```ts
+ * type Response = null
+ * ```
+ *
+ */
+export function cancelTaskReviewMemory<Config extends Alova2MethodConfig<null> & cancelTaskReviewMemoryExtraConfig>(
+  config: Config
+): Alova2Method<ExtractResponded<Config, 'cancelTaskReviewMemory', null>> {
+  const { url, data, mergedConfig } = buildPayload(
+    '/api/review-memory/tasks/{task_id}/cancel',
+    generalDefaultConfig,
+    cancelTaskReviewMemory.name,
+    config
+  );
+  return alovaInstance.Request<ExtractResponded<Config, 'cancelTaskReviewMemory', null>>({
+    ...mergedConfig,
+    url,
+    data,
+    method: 'POST'
+  });
+}
+
+interface listMyReviewMemoryHistoryExtraConfig {}
+/**
+ * ---
+ *
+ * [GET] Recent History
+ *
+ * **path:** /api/review-memory/history
+ *
+ * ---
+ *
+ * **Response**
+ * ```ts
+ * type Response = null
+ * ```
+ *
+ */
+export function listMyReviewMemoryHistory<
+  Config extends Alova2MethodConfig<null> & listMyReviewMemoryHistoryExtraConfig
+>(config?: Config): Alova2Method<ExtractResponded<Config, 'listMyReviewMemoryHistory', null>> {
+  const { url, data, mergedConfig } = buildPayload(
+    '/api/review-memory/history',
+    generalDefaultConfig,
+    listMyReviewMemoryHistory.name,
+    config
+  );
+  return alovaInstance.Request<ExtractResponded<Config, 'listMyReviewMemoryHistory', null>>({
+    ...mergedConfig,
+    url,
+    data,
+    method: 'GET'
+  });
+}
+
+interface previewHistoricalReviewMemoryExtraConfig {
+  pathParams: {
+    /**
+     * Report Id
+     * ---
+     */
+
+    report_id: number;
+  };
+}
+/**
+ * ---
+ *
+ * [GET] Preview
+ *
+ * **path:** /api/review-memory/history/{report_id}
+ *
+ * ---
+ *
+ * **Path Parameters**
+ * ```ts
+ * type PathParameters = {
+ *   // [title] Report Id
+ *   report_id: number
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Response**
+ * ```ts
+ * type Response = null
+ * ```
+ *
+ */
+export function previewHistoricalReviewMemory<
+  Config extends Alova2MethodConfig<null> & previewHistoricalReviewMemoryExtraConfig
+>(config: Config): Alova2Method<ExtractResponded<Config, 'previewHistoricalReviewMemory', null>> {
+  const { url, data, mergedConfig } = buildPayload(
+    '/api/review-memory/history/{report_id}',
+    generalDefaultConfig,
+    previewHistoricalReviewMemory.name,
+    config
+  );
+  return alovaInstance.Request<ExtractResponded<Config, 'previewHistoricalReviewMemory', null>>({
+    ...mergedConfig,
+    url,
+    data,
+    method: 'GET'
+  });
+}
+
+interface importHistoricalReviewMemoryExtraConfig {
+  pathParams: {
+    /**
+     * Gid
+     * ---
+     */
+
+    gid: string;
+  };
+  data: ComponentTypes.ImportRequest;
+}
+/**
+ * ---
+ *
+ * [POST] Publish
+ *
+ * **path:** /api/review-memory/groups/{gid}/import
+ *
+ * ---
+ *
+ * **Path Parameters**
+ * ```ts
+ * type PathParameters = {
+ *   // [title] Gid
+ *   gid: string
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **RequestBody**
+ * ```ts
+ * type RequestBody = {
+ *   // [title] Revision
+ *   revision: number
+ *   // [title] Reportid
+ *   reportId: number
+ * }
+ * ```
+ *
+ * ---
+ *
+ * **Response**
+ * ```ts
+ * type Response = null
+ * ```
+ *
+ */
+export function importHistoricalReviewMemory<
+  Config extends Alova2MethodConfig<null> & importHistoricalReviewMemoryExtraConfig
+>(config: Config): Alova2Method<ExtractResponded<Config, 'importHistoricalReviewMemory', null>> {
+  const { url, data, mergedConfig } = buildPayload(
+    '/api/review-memory/groups/{gid}/import',
+    generalDefaultConfig,
+    importHistoricalReviewMemory.name,
+    config
+  );
+  return alovaInstance.Request<ExtractResponded<Config, 'importHistoricalReviewMemory', null>>({
+    ...mergedConfig,
+    url,
+    data,
+    method: 'POST'
   });
 }

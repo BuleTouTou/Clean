@@ -25,6 +25,7 @@ declare module 'vue-router/auto-routes' {
     '/personnel/': RouteRecordInfo<'/personnel/', '/personnel', Record<never, never>, Record<never, never>>,
     '/phone-detection/': RouteRecordInfo<'/phone-detection/', '/phone-detection', Record<never, never>, Record<never, never>>,
     '/reports/': RouteRecordInfo<'/reports/', '/reports', Record<never, never>, Record<never, never>>,
+    '/review-memory': RouteRecordInfo<'/review-memory', '/review-memory', Record<never, never>, Record<never, never>>,
     '/users/': RouteRecordInfo<'/users/', '/users', Record<never, never>, Record<never, never>>,
   }
 
@@ -65,6 +66,10 @@ declare module 'vue-router/auto-routes' {
     }
     'src/pages/reports/index.vue': {
       routes: '/reports/'
+      views: never
+    }
+    'src/pages/review-memory.vue': {
+      routes: '/review-memory'
       views: never
     }
     'src/pages/users/index.vue': {

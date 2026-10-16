@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { connectionError } from "../response";
+import MemorySource from "../components/MemorySource.vue";
+import MemoryStatus from "../components/MemoryStatus.vue";
 import RoleReview from "../components/RoleReview.vue";
 import { exportByRoleMode, stepAfterCleaning, type RoleExportMode } from "../role-export";
 import { personnel, requestKeys } from "../personnel";
@@ -51,6 +53,8 @@ const estateSnapshot = ref<string | null>(null);
 const originalName = ref("");
 const sourceAvailable = ref(false);
 const taskId = ref("");
+const memoryEnabled = ref(true);
+const memoryGroup = ref("");
 const unitRulesEnabled = ref(false);
 const unitSummary = ref<import("../api").UnitSummary | null>(null);
 const unitBlocked = ref(false);
@@ -116,7 +120,7 @@ useQuery({
   staleTime: 30_000,
 });
 
-const createTaskMutation = useMutation({ mutationFn: (value: BatchKind) => api.createTask(value) });
+const createTaskMutation = useMutation({ mutationFn: (value: BatchKind) => api.createTask(value, value === "sale" && memoryEnabled.value, memoryGroup.value || undefined) });
 const uploadMutation = useMutation({ mutationFn: ({ id, source, signal }: { id: string; source: File; signal: AbortSignal }) => api.upload(id, source, (stage) => { uploadStage.value = stage; }, signal) });
 const selectSheetMutation = useMutation({ mutationFn: ({ id, sheet }: { id: string; sheet: SheetInfo }) => api.selectSheet(id, sheet) });
 const buildingReviewMutation = useMutation({ mutationFn: ({ id, value, methods }: { id: string; value: Record<string, string>; methods: Record<string, EstateSelectionMethod> }) => api.buildingReview(id, value, methods) });
@@ -681,6 +685,7 @@ async function exportFile(cleanOnly: boolean) {
     <n-tag v-if="taskId" type="info" round>任务 {{ taskId }}</n-tag>
   </div>
 
+  <MemoryStatus v-if="taskId && step >= 4 && step <= 7" :key="`${taskId}:${step}`" :task-id="taskId" />
   <n-spin :show="busy" :description="mappingStage || uploadStage || undefined">
     <div v-if="step !== 8" class="mb-4"><n-button :disabled="busy || step === 1 || !!exportResult" @click="goBack">返回上一步</n-button></div>
     <n-card v-if="step === 1" title="创建清洗批次" class="shadow-sm">
@@ -689,6 +694,7 @@ async function exportFile(cleanOnly: boolean) {
         <n-button :type="kind === 'sale' ? 'primary' : 'default'" size="large" @click="kind = 'sale'">出售房源</n-button>
         <n-button :type="kind === 'rent' ? 'primary' : 'default'" size="large" @click="kind = 'rent'">出租房源</n-button>
       </n-space>
+      <MemorySource v-if="kind === 'sale'" v-model:enabled="memoryEnabled" v-model:group="memoryGroup" />
       <div class="mt-6 flex justify-end"><n-button type="primary" :disabled="!kind" @click="createTask">{{ taskId && kind === activeKind ? '继续当前任务' : '创建任务并上传文件' }}</n-button></div>
     </n-card>
 
@@ -864,6 +870,7 @@ async function exportFile(cleanOnly: boolean) {
         <n-date-picker v-model:value="entrustDate" type="date" />
       </div>
       <div class="mt-6 flex items-center justify-end gap-3">
+        <n-button @click="buildingReviews.forEach(review => { if (buildingSelected[review.key]?.trim() && buildingKinds[review.key] !== 'unmatched') buildingConfirmed[review.key] = true; })">已核对，批量确认已填写栋座</n-button>
         <span class="text-sm text-slate-500">{{ pendingBuildingCount() }} 项待确认</span>
         <n-button type="primary" :disabled="!!pendingBuildingCount()" @click="confirmBuilding">保存审核并继续</n-button>
       </div>

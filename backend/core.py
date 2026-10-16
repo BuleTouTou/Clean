@@ -428,6 +428,8 @@ def estate_review(task, progress=None):
 
     report("正在加载楼盘字典",0,1)
     dictionary=task_dictionary_snapshot(task)
+    if task.get("review_memory"):
+        task["memory_usage"]={}; task["memory_conflicts"]={}
     mapping=task["mapping"]; rows=task["rows"]; estates=[prepare_estate(estate) for estate in dictionary["estates"]]; unit_catalog=dictionary["unit_catalog"]; unit_index=unit_catalog["by_estate"]; rules=jload(RULES_FILE,{})
     src_by_target={}
     for src,tgts in mapping.items():
@@ -499,7 +501,7 @@ def estate_review(task, progress=None):
         if raw_build: group["buildings"].add(raw_build)
     report("正在整理楼盘与栋座",len(rows),len(rows))
     reviews=[]; auto={}
-    saved=rules.get("estates",{})
+    saved={} if task.get("memory_scoped") else rules.get("estates",{})
     report("正在检查楼盘",0,len(groups))
     last_progress=time.monotonic()
     for completed,(key,group) in enumerate(groups.items(),1):
@@ -522,6 +524,13 @@ def estate_review(task, progress=None):
             return {**candidate,"buildingState":state["state"],"matchedBuildings":state["matchedBuildings"],"buildingPhases":state["phases"]}
 
         found=[]; method=""; conf=0
+        from . import review_memory
+        remembered=review_memory.lookup(task,"estate",key)
+        if remembered:
+            candidate=next((e for e in estates if e.get("stable_id")==remembered["estateId"]),None)
+            if candidate:
+                found=[candidate]; method="已复用历史确认"; conf=1
+                review_memory.used(task,remembered,rownums)
         saved_exact=key in saved; saved_choice=saved.get(key,saved.get(raw,""))
         if saved_choice:
             saved_candidate=saved_candidate_for(rule_candidate_value(saved_choice))
@@ -540,6 +549,7 @@ def estate_review(task, progress=None):
         if not found and raw_build and name_candidates:
             unique_by_building=[candidate for candidate in name_candidates if with_building(candidate)["buildingState"]=="unique"]
             if len(unique_by_building)==1: found=unique_by_building; method="栋座唯一对应期名"; conf=1
+        if "estate:"+key in task.get("memory_conflicts",{}): found=[]
         if found:
             prefix=prefix_for(raw_name,found[0])
             auto[key]={"estate":found[0],"method":method,"confidence":conf,"community_building_prefix":prefix}
@@ -570,6 +580,8 @@ def estate_review(task, progress=None):
             report("正在检查楼盘",completed,len(groups)); last_progress=now
     grouped_reviews=group_estate_reviews(reviews)
     task["estate_auto"]=auto; task["estate_reviews"]=reviews; task["estate_review_groups"]=grouped_reviews
+    from .review_memory import flush_usage
+    flush_usage(task)
     report("楼盘检查完成",len(groups),len(groups))
     return grouped_reviews, []
 
@@ -850,19 +862,27 @@ def building_review(task, estate_selected, selection_methods=None):
             candidates=matching_buildings(raw,buildings)
         review_key=building_decision_key({"楼盘":estate,"期名":phase,"stable_id":stable_id},raw)
         saved=previous.get(review_key,previous.get(display+"|"+raw,{}))
+        from . import review_memory
+        memory_key=review_memory.building_key(task,review_key,rownums) if task.get("review_memory") else review_key
+        remembered=review_memory.lookup(task,"building",memory_key)
+        if remembered and not saved:
+            saved={"selectionKind":remembered["mode"],"selected":remembered["value"],"confirmed":True,"memoryId":remembered["id"]}
+            review_memory.used(task,remembered,rownums)
         saved_custom=saved.get("selectionKind")=="custom" and saved.get("confirmed") and bool(saved.get("selected"))
         saved_unmatched=saved.get("selectionKind")=="unmatched" and saved.get("confirmed")
-        if len(candidates)==1 and not (saved_custom or saved_unmatched): continue
+        if len(candidates)==1 and not (saved_custom or saved_unmatched) and "building:"+memory_key not in task.get("memory_conflicts",{}): continue
         allow_custom=not candidates or bool(saved_custom)
         if not candidates:
             candidates=[b for _,b in sorted(((SequenceMatcher(None,norm(raw,True),norm(b,True)).ratio(),b) for b in buildings),reverse=True)[:8]]
         style=styles[(estate,display,phase,stable_id)]
-        item={"key":review_key,"estate":display,"base_estate":estate,"raw":raw,"rows":rownums,"candidates":candidates,"reason":"已暂不匹配" if saved_unmatched else "栋座未覆盖，待确认" if allow_custom else "多个候选，待确认","suggested":suggest_building_name(raw,style["suffix"]) if allow_custom else "","suggestionBasis":style["basis"] if allow_custom else "","allowCustom":allow_custom,"selected":"","selectionKind":"","confirmed":False}
+        item={"key":review_key,"estateId":stable_id,"estate":display,"base_estate":estate,"raw":raw,"rows":rownums,"candidates":candidates,"reason":"已暂不匹配" if saved_unmatched else "栋座未覆盖，待确认" if allow_custom else "多个候选，待确认","suggested":suggest_building_name(raw,style["suffix"]) if allow_custom else "","suggestionBasis":style["basis"] if allow_custom else "","allowCustom":allow_custom,"selected":"","selectionKind":"","confirmed":False}
         mode=saved.get("selectionKind") or ("dictionary" if saved.get("selected") else "")
         if (mode=="custom" and allow_custom and saved.get("selected")) or (mode=="dictionary" and saved.get("selected") in candidates) or mode=="unmatched":
-            item.update(selected=saved.get("selected",""),selectionKind=mode,confirmed=True)
+            item.update(selected=saved.get("selected",""),selectionKind=mode,confirmed=True,**({"memoryId":saved["memoryId"],"reason":"已复用历史确认（字典未覆盖）" if mode=="custom" else "已复用历史确认"} if saved.get("memoryId") else {}))
         reviews.append(item)
     task["building_reviews"]=reviews
+    from .review_memory import flush_usage
+    flush_usage(task)
     return reviews
 
 def confirm_buildings(task, selected, selection_kinds=None):
@@ -892,21 +912,23 @@ def confirm_buildings(task, selected, selection_kinds=None):
         from .unit_service import invalidate
         invalidate(task)
     for item,value,mode in updates:
+        if item.get("memoryId") and (item.get("selected")!=value or item.get("selectionKind")!=mode):
+            task.get("memory_usage",{}).pop(item.pop("memoryId"),None)
         item.update(selected=value,selectionKind=mode,confirmed=True)
 
 def save_rules(task):
     rules=jload(RULES_FILE,{"mappings":{},"estates":{},"buildings":{},"units":{}})
     rules.setdefault("mappings",{})[task["source_key"]]=task["mapping"]
-    for x in task.get("estate_reviews",[]):
+    for x in ([] if task.get("memory_scoped") else task.get("estate_reviews",[])):
         candidate=resolve_estate_candidate(x.get("candidates",[]),x.get("selected",""))
         if candidate: rules.setdefault("estates",{})[x.get("key",x["raw"])]= {"candidateId":candidate["candidate_id"],"outputName":candidate["match_name"],"selectionMethod":x.get("selectionMethod","manual")}
-    for x in task.get("building_reviews",[]):
+    for x in ([] if task.get("memory_scoped") else task.get("building_reviews",[])):
         if x.get("selected") and x.get("selectionKind")!="custom": rules.setdefault("buildings",{})[x["key"]]=x["selected"]
     jsave(RULES_FILE,rules)
 
 def rule_snapshot(task):
     """生成随历史报告保存的规则快照，保证报告可复核且不依赖当前 rules.json。"""
-    from . import unit_service
+    from . import unit_service, review_memory
     estate_rules=[]
     for key, decision in task.get("estate_auto", {}).items():
         estate=decision.get("estate", {})
@@ -947,6 +969,7 @@ def rule_snapshot(task):
         if review.get("confirmed") or review.get("selected")
     ]
     return {
+        "确认记忆": review_memory.snapshot(task),
         "版本": RULE_VERSION,
         "楼盘字典版本": dictionary_version_metadata(task),
         "来源结构": task.get("source_key", ""),

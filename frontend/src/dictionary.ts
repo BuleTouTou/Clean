@@ -1,6 +1,12 @@
 import type { DictionaryUnitRow, DictionaryAliasConflict } from "./api";
 import { formatBeijingTime } from "./utils/datetime";
 
+export const dictionaryListQueryPolicy = {
+  staleTime: 30_000,
+  refetchOnWindowFocus: false,
+  retry: false,
+} as const;
+
 export function splitAliases(value: string): string[] {
   return [...new Set(value.split(/[\n,，、;/；|]/).map(alias => alias.trim()).filter(Boolean))];
 }

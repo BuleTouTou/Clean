@@ -5,7 +5,7 @@ import { NAlert, NButton, NCard, NCheckbox, NEmpty, NInput, NPagination, NSelect
 import { api, DictionaryRequestError, type DictionaryRecord, type DictionaryAliasConflict, type DictionaryImportConflict, type DictionaryImportPreview, type DictionaryResolution, type DictionarySourceVersion } from "../../api";
 import { authState } from "../../auth";
 import DictionaryBuildingCards from "../../components/DictionaryBuildingCards.vue";
-import { actorName, aliasConflictKeys, detailText, dictionaryTime, splitAliases, unitText } from "../../dictionary";
+import { actorName, aliasConflictKeys, detailText, dictionaryTime, dictionaryListQueryPolicy, splitAliases, unitText } from "../../dictionary";
 
 interface AliasDraft {
   record: DictionaryRecord; revision: number; aliases: string; overrideEnabled: boolean; override: string;
@@ -32,8 +32,8 @@ const detailErrors = reactive<Record<string, string>>({});
 const undoStates = reactive<Record<string, { eventId: string; revision: number; loading: boolean; conflicts: DictionaryAliasConflict[]; error: string }>>({});
 const dictionaryQuery = useQuery({
   queryKey: computed(() => ["estate-dictionary", keyword.value, district.value, businessArea.value, phase.value, includeInactive.value, page.value, pageSize.value]),
-  queryFn: () => api.dictionary({ q: keyword.value, district: district.value ?? undefined, businessArea: businessArea.value ?? undefined, phase: phase.value ?? undefined, includeInactive: includeInactive.value, page: page.value, pageSize: pageSize.value }),
-  staleTime: 0,
+  queryFn: ({ signal }) => api.dictionary({ q: keyword.value, district: district.value ?? undefined, businessArea: businessArea.value ?? undefined, phase: phase.value ?? undefined, includeInactive: includeInactive.value, page: page.value, pageSize: pageSize.value }, signal),
+  ...dictionaryListQueryPolicy,
 });
 const groups = computed(() => dictionaryQuery.data.value?.items ?? []);
 const filterOptions = (values?: string[]) => (values ?? []).map(value => ({ label: value || "未提供", value }));
@@ -281,7 +281,8 @@ onMounted(() => { if (isAdmin.value) void loadVersions(); });
   </n-card>
   <n-alert v-if="dictionaryQuery.error.value" type="error" class="mb-4">{{ errorText(dictionaryQuery.error.value) }} <n-button size="small" @click="dictionaryQuery.refetch()">重试查询</n-button></n-alert>
   <div class="mb-3 flex flex-wrap items-center justify-between gap-2"><span class="font-semibold text-slate-700">查询结果</span><span v-if="counts" class="text-sm text-slate-500">匹配 {{ dictionaryQuery.data.value?.total }} 个小区组、{{ counts.estates }} 条楼盘资料 · 本页 {{ counts.buildings }} 个栋座、{{ counts.units }} 个单元 · 字典版本 {{ dictionaryQuery.data.value?.dictionaryVersion }}</span></div>
-  <n-spin :show="dictionaryQuery.isFetching.value">
+  <p v-if="dictionaryQuery.isFetching.value && !dictionaryQuery.isPending.value" class="mb-2 text-sm text-slate-500" role="status">正在刷新，当前查询结果仍可查看。</p>
+  <n-spin :show="dictionaryQuery.isPending.value && dictionaryQuery.isFetching.value">
     <div ref="dictionaryScroll" class="dictionary-scroll">
       <table v-if="groups.length || dictionaryQuery.data.value?.unassociated.length" class="dictionary-table">
         <colgroup><col style="width:160px"><col style="width:80px"><col style="width:120px"><col style="width:170px"><col style="width:260px"><col style="width:190px"><col style="width:130px"></colgroup>
@@ -317,7 +318,7 @@ onMounted(() => { if (isAdmin.value) void loadVersions(); });
           <tr v-if="unassociatedExpanded" class="dictionary-cards-row"><td colspan="7" class="dictionary-expanded-cell"><div class="dictionary-inline-panel"><div class="dictionary-unassociated-grid"><article v-for="(row, i) in dictionaryQuery.data.value.unassociated" :key="`unassociated-${i}`" class="dictionary-unassociated-card"><strong>{{ row.sourceFields['楼盘'] || row.sourceFields['小区'] || '小区未提供' }}</strong><p class="mt-1 text-xs text-slate-500">期名：{{ detailText(row.sourceFields['期名']) }} · 行政区：{{ detailText(row.sourceFields['行政区']) }} · 商圈：{{ detailText(row.sourceFields['商圈']) }}</p><div class="mt-3">栋座：{{ unitText(row.building) }}<br>单元：{{ unitText(row.unit) }}<span v-if="String(row.unit) === '0'" class="ml-1 text-xs text-slate-500">来源原值</span></div><div class="mt-2 text-xs text-slate-500">{{ row.rawCount }} 条来源</div><details class="mt-3 text-xs"><summary class="cursor-pointer text-purple-700">核对全部来源字段</summary><pre class="mt-2 whitespace-pre-wrap break-words">{{ detailText(row.sourceFields) }}</pre></details></article></div></div></td></tr>
         </tbody>
       </table>
-      <n-empty v-else class="py-12" :description="dictionaryQuery.isLoading.value ? '正在读取字典' : '未找到匹配的小区，请检查名称或别名'" />
+      <n-empty v-else class="py-12" :description="dictionaryQuery.error.value ? '查询未完成，请重试' : dictionaryQuery.isPending.value ? '正在读取字典' : '未找到匹配的小区，请检查名称或别名'" />
     </div>
   </n-spin>
   <div class="mt-4 flex flex-wrap items-center justify-between gap-3"><p class="text-xs text-slate-500">每条楼盘资料一行，栋座和全部单元点开查看。{{ dictionaryQuery.data.value?.exactQuery ? '精确小区查询展示全部匹配行政区、期名和单元。' : '按小区名称与行政区分组翻页，全部期名及其栋座、单元保持在同一页。' }}</p><n-pagination v-if="!dictionaryQuery.data.value?.exactQuery" :page="page" :page-size="pageSize" :item-count="dictionaryQuery.data.value?.total ?? 0" :disabled="dictionaryQuery.isFetching.value" @update:page="page = $event" /></div>

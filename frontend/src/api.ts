@@ -105,12 +105,12 @@ export class DictionaryRequestError extends Error {
   }
 }
 
-async function dictionaryRequest<T>(url: string, options: RequestInit = {}): Promise<T> {
+async function dictionaryRequest<T>(url: string, options: RequestInit = {}, idleTimeoutMs = 120_000): Promise<T> {
   try {
     const { response, data } = await fetchJsonWithProgress(url, {
       ...options, credentials: "same-origin",
       headers: options.body instanceof FormData ? options.headers : { "Content-Type": "application/json", ...(options.headers || {}) },
-    }, undefined, 120_000);
+    }, undefined, idleTimeoutMs);
     if (!response.ok) {
       const detail = typeof data.detail === "object" && data.detail ? data.detail : typeof data.error === "object" && data.error ? data.error : {};
       throw new DictionaryRequestError(detail.message || (typeof data.error === "string" ? data.error : typeof data.detail === "string" ? data.detail : `请求失败（${response.status}）`), response.status, detail);
@@ -151,10 +151,10 @@ export const api = {
   users: () => request<{ items: UserInfo[] }>("/api/users"),
   createUser: (username: string, name: string, initialPassword: string) => request<{ user: UserInfo }>("/api/users", { method: "POST", body: JSON.stringify({ username, name, initialPassword }) }),
   resetUserPassword: (userId: number, initialPassword: string) => request<{ user: UserInfo }>(`/api/users/${encodeURIComponent(String(userId))}/reset-password`, { method: "POST", body: JSON.stringify({ initialPassword }) }),
-  dictionary: (filters: { q: string; district?: string; businessArea?: string; phase?: string; includeInactive?: boolean; page: number; pageSize: number }) => {
+  dictionary: (filters: { q: string; district?: string; businessArea?: string; phase?: string; includeInactive?: boolean; page: number; pageSize: number }, signal?: AbortSignal) => {
     const params = new URLSearchParams();
     Object.entries(filters).forEach(([key, value]) => { if (value !== undefined && value !== "") params.set(key, String(value)); });
-    return dictionaryRequest<DictionaryResponse>(`/api/dictionary?${params}`);
+    return dictionaryRequest<DictionaryResponse>(`/api/dictionary?${params}`, { signal }, 30_000);
   },
   dictionaryRecord: (id: string) => dictionaryRequest<DictionaryRecord>(`/api/dictionary/${encodeURIComponent(id)}`),
   saveDictionaryAliases: (id: string, body: { revision: number; extraAliases: string[]; sourceOverride: string | null; acknowledgedConflicts?: string[] }) => dictionaryRequest<DictionaryRecord>(`/api/dictionary/${encodeURIComponent(id)}/aliases`, { method: "PUT", body: JSON.stringify(body) }),

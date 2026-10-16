@@ -44,7 +44,7 @@ if __name__=='__main__':
  assert not out('docker','ps','-aq','--filter','name=^/'+verify_db+'$')
  try:
   pg_image=inspect('1Panel-postgresql-ewaR')['Config']['Image']
-  subprocess.run(['docker','run','-d','--name',verify_db,'--network','none','--memory','256m','--tmpfs','/verify-pgdata:rw,size=128m','-e','PGDATA=/verify-pgdata','-e','POSTGRES_HOST_AUTH_METHOD=trust','-v',str(socket_dir)+':/verify-pg-socket',pg_image,'postgres','-c','unix_socket_directories=/verify-pg-socket','-c','listen_addresses='],check=True,capture_output=True)
+  subprocess.run(['docker','run','-d','--name',verify_db,'--network','none','--memory','256m','--tmpfs','/verify-pgdata:rw,size=128m','-e','PGDATA=/verify-pgdata','-e','POSTGRES_HOST_AUTH_METHOD=trust','-v',str(socket_dir)+':/verify-pg-socket',pg_image,'postgres','-c','unix_socket_directories=/var/run/postgresql,/verify-pg-socket','-c','listen_addresses='],check=True,capture_output=True)
   for attempt in range(30):
    if subprocess.run(['docker','exec',verify_db,'pg_isready','-h','/verify-pg-socket','-U','postgres'],capture_output=True).returncode==0:break
    time.sleep(1)
@@ -55,6 +55,8 @@ if __name__=='__main__':
   (R/'cloud-smoke.log').write_text(result)
   assert '\"estateBuildingUnitReused\": 3' in result,result
  finally:
+  diagnostics=subprocess.run(['docker','logs','--tail','80',verify_db],capture_output=True,text=True)
+  (R/'temporary-postgres.log').write_text(diagnostics.stdout+diagnostics.stderr)
   subprocess.run(['docker','rm','-f','-v',verify_db],check=True,capture_output=True)
   shutil.rmtree(socket_dir)
  compose('up','-d','--no-build','--wait','--wait-timeout','90')

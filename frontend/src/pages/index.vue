@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { connectionError } from "../response";
+import { useRoute } from "vue-router";
+import { authState } from "../auth";
 import MemorySource from "../components/MemorySource.vue";
 import MemoryStatus from "../components/MemoryStatus.vue";
 import RoleReview from "../components/RoleReview.vue";
@@ -44,8 +46,14 @@ import {
   type SheetInfo,
 } from "../api";
 
+defineOptions({ name: "CleaningWorkspace" });
+
 const message = useMessage();
+const route = useRoute();
 const queryClient = useQueryClient();
+const workspaceUserId = authState.user?.id;
+let disposed = false;
+const workspaceAvailable = () => !disposed && authState.user?.id === workspaceUserId;
 const kind = ref<BatchKind | null>(null);
 const activeKind = ref<BatchKind | null>(null);
 const selectedSheetKey = ref("");
@@ -67,7 +75,7 @@ const mappingStage = ref("");
 const mappingError = ref("");
 let uploadController: AbortController | null = null;
 let mappingController: AbortController | null = null;
-onBeforeUnmount(() => { uploadController?.abort(); mappingController?.abort(); });
+onBeforeUnmount(() => { disposed = true; uploadController?.abort(); mappingController?.abort(); });
 const file = ref<File | null>(null);
 const sheets = ref<SheetInfo[]>([]);
 const targets = ref<string[]>([]);
@@ -234,6 +242,7 @@ async function createTask() {
   busy.value = true;
   try {
     const result = await createTaskMutation.mutateAsync(kind.value);
+    if (!workspaceAvailable()) return;
     resetTask();
     activeKind.value = kind.value;
     taskId.value = result.taskId;
@@ -241,6 +250,7 @@ async function createTask() {
     step.value = 2;
     message.success("清洗任务已创建");
   } catch (error: unknown) {
+    if (!workspaceAvailable()) return;
     message.error(errorMessage(error));
   } finally {
     busy.value = false;
@@ -264,6 +274,7 @@ async function upload() {
   uploadController = new AbortController();
   try {
     const result = await uploadMutation.mutateAsync({ id: taskId.value, source: file.value, signal: uploadController.signal });
+    if (!workspaceAvailable()) return;
     sessionStorage.removeItem(MAPPING_TASK_KEY);
     mappingError.value = "";
     sheets.value = result.sheets;
@@ -271,6 +282,7 @@ async function upload() {
     sourceAvailable.value = true;
     message.success("文件识别完成");
   } catch (error: unknown) {
+    if (!workspaceAvailable()) return;
     uploadError.value = errorMessage(error);
     message.error(errorMessage(error));
   } finally {
@@ -291,6 +303,7 @@ async function selectSheet(sheet: SheetInfo) {
   uploadStage.value = `正在读取“${sheet.name}”的完整数据并统计记录数`;
   try {
     const result = await selectSheetMutation.mutateAsync({ id: taskId.value, sheet });
+    if (!workspaceAvailable()) return;
     sessionStorage.removeItem(UPLOAD_TASK_KEY);
     uploadCanResume.value = false;
     sessionStorage.removeItem(MAPPING_TASK_KEY);
@@ -303,6 +316,7 @@ async function selectSheet(sheet: SheetInfo) {
     step.value = 3;
     message.success(`已读取 ${result.rows} 条记录`);
   } catch (error: unknown) {
+    if (!workspaceAvailable()) return;
     message.error(errorMessage(error));
   } finally {
     busy.value = false;
@@ -323,6 +337,7 @@ async function confirmMapping() {
   sessionStorage.setItem(MAPPING_TASK_KEY, taskId.value);
   try {
     const result = await checkMapping(taskId.value, { ...mapping.value }, (stage) => { mappingStage.value = stage; }, mappingController.signal);
+    if (!workspaceAvailable()) return;
     if (result.errors.length) throw new Error(String(result.errors[0].type || "请检查字段映射"));
     clearReviews();
     mappingSnapshot.value = snapshot;
@@ -332,6 +347,7 @@ async function confirmMapping() {
     step.value = 4;
     message.success(`已自动匹配 ${result.autoCount} 个小区`);
   } catch (error: unknown) {
+    if (!workspaceAvailable()) return;
     if (!mappingController.signal.aborted) {
       mappingError.value = errorMessage(error);
       message.error(mappingError.value);
@@ -458,6 +474,7 @@ async function confirmEstate() {
       Object.entries(estateSelected.value).map(([key, value]) => [key, value === UNMATCHED_ESTATE ? "" : value]),
     );
     const result = await buildingReviewMutation.mutateAsync({ id: taskId.value, value: selected, methods: estateSelectionMethods.value });
+    if (!workspaceAvailable()) return;
     loadBuildingReviews(result.reviews);
     estateSnapshot.value = snapshot;
     exportResult.value = null;
@@ -465,6 +482,7 @@ async function confirmEstate() {
     sessionStorage.setItem(REVIEW_TASK_KEY, taskId.value);
     step.value = 5;
   } catch (error: unknown) {
+    if (!workspaceAvailable()) return;
     message.error(errorMessage(error));
   } finally {
     busy.value = false;
@@ -516,6 +534,7 @@ onMounted(async () => {
   busy.value = true;
   try {
     const result = await api.savedBuildingReview(savedId);
+    if (!workspaceAvailable()) return;
     taskId.value = savedId;
     kind.value = result.kind;
     activeKind.value = result.kind;
@@ -546,6 +565,7 @@ onMounted(async () => {
       ? (unitRulesEnabled.value && !result.unitAnalysisReady ? 6 : stepAfterCleaning(legacyRoleFlow.value, roleMode.value))
       : 5;
   } catch (error: unknown) {
+    if (!workspaceAvailable()) return;
     sessionStorage.removeItem(REVIEW_TASK_KEY);
     const mappingId = sessionStorage.getItem(MAPPING_TASK_KEY);
     if (mappingId) await restoreMapping(mappingId);
@@ -578,6 +598,7 @@ async function restoreUpload() {
   uploadController = new AbortController();
   try {
     const result = await pollUpload(saved.id, (stage) => { uploadStage.value = stage; }, uploadController.signal, saved.name);
+    if (!workspaceAvailable()) return;
     clearReviews();
     sessionStorage.removeItem(MAPPING_TASK_KEY);
     sheets.value = result.sheets;
@@ -585,6 +606,7 @@ async function restoreUpload() {
     sourceAvailable.value = true;
     message.success("已恢复上传结果，请选择工作表");
   } catch (error: unknown) {
+    if (!workspaceAvailable()) return;
     if (!uploadController.signal.aborted) {
       uploadError.value = errorMessage(error);
       message.warning(uploadError.value);
@@ -601,6 +623,7 @@ async function restoreMapping(savedId: string) {
   mappingController = new AbortController();
   try {
     const status = await recoverMappingStatus(savedId, (stage) => { mappingStage.value = stage; }, mappingController.signal);
+    if (!workspaceAvailable()) return;
     const workflow = status.workflow;
     if (!workflow?.sheetResult) {
       sessionStorage.removeItem(MAPPING_TASK_KEY);
@@ -620,6 +643,7 @@ async function restoreMapping(savedId: string) {
     entrustDate.value = new Date(`${workflow.entrustDate}T12:00:00`).getTime();
     step.value = 3;
     const result = await waitForMapping(savedId, status, (stage) => { mappingStage.value = stage; }, mappingController.signal, workflow.mapping);
+    if (!workspaceAvailable()) return;
     if (result.errors.length) throw new Error(String(result.errors[0].type || "请检查字段映射"));
     clearReviews();
     mappingSnapshot.value = recordSnapshot(mapping.value);
@@ -627,6 +651,7 @@ async function restoreMapping(savedId: string) {
     step.value = 4;
     message.success("已恢复楼盘检查结果");
   } catch (error: unknown) {
+    if (!workspaceAvailable()) return;
     if (!mappingController.signal.aborted) {
       mappingError.value = errorMessage(error);
       message.warning(mappingError.value);
@@ -650,7 +675,9 @@ async function confirmBuilding() {
       date: new Date(entrustDate.value).toISOString().slice(0, 10),
       kinds: buildingKinds.value,
     });
+    if (!workspaceAvailable()) return;
     const saved = await api.savedBuildingReview(taskId.value);
+    if (!workspaceAvailable()) return;
     loadBuildingReviews(saved.reviews);
     legacyRoleFlow.value = typeof saved.manualReviewComplete !== "boolean";
     exportResult.value = null;
@@ -660,6 +687,7 @@ async function confirmBuilding() {
     sessionStorage.removeItem(ROLE_MODE_KEY);
     step.value = unitRulesEnabled.value ? 6 : stepAfterCleaning(legacyRoleFlow.value, roleMode.value);
   } catch (error: unknown) {
+    if (!workspaceAvailable()) return;
     message.error(errorMessage(error));
   } finally {
     busy.value = false;
@@ -672,11 +700,13 @@ async function exportFile(cleanOnly: boolean) {
     exportResult.value = await exportByRoleMode(taskId.value, cleanOnly,
       legacyRoleFlow.value ? "original" : roleMode.value || "original",
       { baseline: api.export, roles: personnel.roles, completed: personnel.exportRoles }, getRoleExportKey);
+    if (!workspaceAvailable()) return;
     sourceAvailable.value = false;
     message.success("文件已生成");
     if (!cleanOnly) showCompletionModal.value = true;
     await queryClient.invalidateQueries({ queryKey: ["reports"] });
   } catch (error: unknown) {
+    if (!workspaceAvailable()) return;
     message.error(errorMessage(error));
   } finally {
     busy.value = false;
@@ -927,7 +957,7 @@ async function exportFile(cleanOnly: boolean) {
       </div>
     </n-card>
   </n-spin>
-  <n-modal v-model:show="showCompletionModal" preset="card" title="任务完成" class="!w-[min(480px,95vw)]" :mask-closable="false">
+  <n-modal v-if="route.path === '/'" v-model:show="showCompletionModal" preset="card" title="任务完成" class="!w-[min(480px,95vw)]" :mask-closable="false">
     <p>全部数据已生成，可下载本次文件，也可稍后到“历史报告”中下载。</p>
     <template #footer>
       <n-space justify="end">

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRoute } from "vue-router";
 import { computed,onMounted,ref,toRef } from 'vue';
 import { NAlert,NButton,NCard,NCheckbox,NCollapse,NCollapseItem,NInput,NModal,NPagination,NSelect,NTag,useMessage } from 'naive-ui';
 import RoleRules from './RoleRules.vue';
@@ -6,6 +7,7 @@ import PersonnelImport from './PersonnelImport.vue';
 import StaffPicker from './StaffPicker.vue';
 import { personnel,ruleLabel,type PersonnelGroup,type RoleAnalysis,type RoleGroup,type RolePosition } from '../personnel';
 import { batchAssignmentRequests } from '../role-selection';
+const route = useRoute();
 const props=defineProps<{ taskId:string; drafts:Record<string,string|null> }>();const emit=defineEmits<{ done:[]; skip:[]; back:[]; busy:[boolean] }>();const message=useMessage();
 const selected=ref<string|null>(null);const selectedDetail=ref<PersonnelGroup>();const result=ref<RoleAnalysis>();
 const loading=ref(false);const error=ref('');const page=ref(1);const q=ref('');const showUploads=ref(false);
@@ -74,5 +76,5 @@ onMounted(initialize);
  <n-pagination v-if="result && result.total>20" :page="page" :page-size="20" :item-count="result.total" :disabled="loading" class="mt-4" @update:page="changePage" />
  <div class="mt-6 flex flex-wrap items-center justify-end gap-3"><span v-if="result?.counts.unassignedNames" class="text-sm text-amber-700">还有{{ result.counts.unassignedNames }}位人员需要人工分配或确认身份。</span><n-button :disabled="loading" @click="emit('back')">返回人工审核</n-button><n-button type="primary" :disabled="!canContinue" @click="emit('done')">确认角色信息并进入导出</n-button></div>
 </n-card>
-<n-modal v-model:show="showPositions" preset="card" :title="`${selectedPositions?.name || ''}的影响记录`" class="!w-[min(1000px,95vw)]"><div class="max-h-[60vh] overflow-auto"><div v-for="r in positions" :key="`${r.row}-${r.role}`" class="border-b py-3 text-sm"><strong>{{ r.houseId || `第${r.row}行` }} · {{ r.estate }} · {{ r.role }}人</strong><p class="mt-1">原值：{{ Object.values(r.original).join(' · ') }}<br>最终值：{{ Object.values(r.final).map(v=>v??'空白').join(' · ') }}</p><p class="mt-1 text-xs text-slate-500">{{ r.sheet }}第{{ r.row }}行 · {{ r.status }} · {{ r.issues.join('；') || r.method }}</p></div></div><n-pagination class="mt-4" :page="positionPage" :page-size="20" :item-count="positionTotal" :disabled="loading" @update:page="viewPositions(undefined,$event)" /></n-modal>
+<n-modal v-if="route.path === '/'" v-model:show="showPositions" preset="card" :title="`${selectedPositions?.name || ''}的影响记录`" class="!w-[min(1000px,95vw)]"><div class="max-h-[60vh] overflow-auto"><div v-for="r in positions" :key="`${r.row}-${r.role}`" class="border-b py-3 text-sm"><strong>{{ r.houseId || `第${r.row}行` }} · {{ r.estate }} · {{ r.role }}人</strong><p class="mt-1">原值：{{ Object.values(r.original).join(' · ') }}<br>最终值：{{ Object.values(r.final).map(v=>v??'空白').join(' · ') }}</p><p class="mt-1 text-xs text-slate-500">{{ r.sheet }}第{{ r.row }}行 · {{ r.status }} · {{ r.issues.join('；') || r.method }}</p></div></div><n-pagination class="mt-4" :page="positionPage" :page-size="20" :item-count="positionTotal" :disabled="loading" @update:page="viewPositions(undefined,$event)" /></n-modal>
 </template>

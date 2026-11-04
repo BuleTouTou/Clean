@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, h, ref, watch } from "vue";
 import { useQuery } from "@tanstack/vue-query";
+import { useRouter } from "vue-router";
 import {
   NButton,
   NCard,
@@ -21,6 +22,7 @@ import { authState } from "../../auth";
 import { formatBeijingTime } from "../../utils/datetime";
 
 const message = useMessage();
+const router = useRouter();
 const search = ref("");
 const ownerSearch = ref("");
 const reportPage = ref(1);
@@ -150,7 +152,7 @@ const reportColumns = [
         {
           default: () => [
             ...(row.report?.["角色核对文件"] ? [h(NButton,{size:"small",tertiary:true,tag:"a",href:`/api/reports/${row.id}/roles/download`,target:"_blank"},{default:()=>"角色核对表"})] : []),
-            h(NButton, { size: "small", tertiary: true, tag: "a", href: `/phone-detection?reportId=${row.id}` }, { default: () => "检测业主号码" }),
+            h(NButton, { size: "small", tertiary: true, onClick: () => router.push({ path: "/phone-detection", query: { reportId: row.id } }) }, { default: () => "检测业主号码" }),
             h(
               NButton,
               { size: "small", tertiary: true, onClick: () => openRules(row) },

@@ -6,13 +6,23 @@ import { NAlert, NButton, NCard, NCheckbox, NDataTable, NFormItem, NInput, NInpu
 import type { DataTableColumns } from 'naive-ui';
 import { authState } from '../../auth';
 import { phoneApi, labels, states, money, dateTime, columnLetter, suggestedColumns } from '../../phone';
+import { usePhoneWorkspace } from '../../phone-workspace';
 import type { TaskView, RowView, SheetPreview, ActionRequest, ProviderSettings, LedgerEntry } from '../../phone';
+
+defineOptions({ name: 'PhoneDetectionWorkspace' });
 
 type Provider = 'ALIYUN' | 'MIAODAYUN';
 
 const route = useRoute(), router = useRouter(), message = useMessage();
-const tab = ref('new'), busy = ref(false), error = ref('');
-const id = computed(() => String(route.query.id || ''));
+const tab = ref('new'), operationBusy = ref(false), error = ref('');
+const sessionUserId = authState.user?.id;
+const workspace = usePhoneWorkspace({
+  route, replace: target => router.replace(target), fromReport: phoneApi.fromReport,
+  isCurrentSession: () => authState.user?.id === sessionUserId,
+  onError: cause => { error.value = cause instanceof Error ? cause.message : '读取报告失败，请重试'; },
+});
+const { id } = workspace;
+const busy = computed(() => operationBusy.value || workspace.importingReport.value);
 const settingsQuery = useQuery({ queryKey: ['phone-settings'], queryFn: phoneApi.settings, refetchInterval: 3000 });
 const settings = computed(() => settingsQuery.data.value);
 const taskQuery = useQuery({ queryKey: computed(() => ['phone-task', id.value]), queryFn: () => phoneApi.task(id.value), enabled: computed(() => !!id.value), refetchInterval: 3000 });
@@ -44,12 +54,20 @@ const progress = computed(() => { const count = task.value?.preview.unique || 0;
 
 async function run(operation: () => Promise<unknown>) {
   if (busy.value) return;
-  busy.value = true; error.value = '';
+  operationBusy.value = true; error.value = '';
   try { await operation(); } catch (cause) { error.value = cause instanceof Error ? cause.message : '操作失败，请重试'; }
-  finally { busy.value = false; }
+  finally { operationBusy.value = false; }
 }
 async function refresh() { await Promise.all([taskQuery.refetch(), rowsQuery.refetch(), historyQuery.refetch(), settingsQuery.refetch()]); }
-async function openTask(value: TaskView) { tab.value = 'new'; page.value = 1; filter.value = ''; await router.replace({ path: '/phone-detection', query: { id: value.id } }); }
+async function openTask(value: TaskView) { tab.value = 'new'; page.value = 1; filter.value = ''; await workspace.openTask(value); }
+async function newTask() {
+  currentId = ''; source.value = undefined; error.value = '';
+  await workspace.newTask();
+}
+watch(id, () => {
+  tab.value = 'new'; page.value = 1; filter.value = '';
+  pendingAction.value = ''; rowDetail.value = undefined;
+});
 async function sourcePreview(resetColumns = true) {
   if (!id.value || !sheet.value) return;
   const requestedId = id.value;
@@ -73,20 +91,15 @@ watch(() => task.value?.state, (state, previous) => { if (state && state !== pre
 watch(filter, () => { page.value = 1; });
 watch(ownerId, () => { historyPage.value = 1; });
 watch(historyProvider, () => { historyPage.value = 1; });
-watch(() => route.query.reportId, reportId => {
-  if (!reportId || id.value) return;
-  const report = Number(reportId);
-  if (Number.isSafeInteger(report) && report > 0) void run(async () => openTask(await phoneApi.fromReport(report, `report-${report}-${crypto.randomUUID()}`)));
-}, { immediate: true });
 
 async function upload(event: Event) {
   const file = (event.target as HTMLInputElement).files?.[0];
   if (!file) return;
   if (file.size > 20*1024*1024) { error.value = '文件不能超过 20MB'; return; }
   if (file !== chosenFile) { uploadKey = crypto.randomUUID(); chosenFile = file; }
-  await run(async () => openTask(await phoneApi.upload(file, uploadKey)));
+  await run(async () => { const complete = workspace.beginTaskRequest(); await complete(await phoneApi.upload(file, uploadKey)); });
 }
-async function recheck() { await run(async () => openTask(await phoneApi.clone(id.value, crypto.randomUUID()))); }
+async function recheck() { await run(async () => { const complete = workspace.beginTaskRequest(); await complete(await phoneApi.clone(id.value, crypto.randomUUID())); }); }
 async function precheck() { await run(async () => { const checked = await phoneApi.select(id.value, { provider: selectedProvider.value, sheet: sheet.value, headerRow: headerRow.value, startRow: startRow.value, endRow: endRow.value, columns: columns.value }); endRow.value = checked.endRow; await refresh(); message.success('预检完成，尚未调用收费接口'); }); }
 function askAction(action: ActionRequest['action']) {
   pendingAction.value = action;
@@ -163,7 +176,7 @@ const historyColumns: DataTableColumns<TaskView> = [
           </label><p class="mt-4 text-sm text-slate-500">只选择业主电话列。CSV / XLS 转换后的样式可能与原文件不同，XLS 需要服务器安装转换组件。</p>
         </n-card>
         <template v-else-if="task">
-          <div class="my-4 flex flex-wrap items-center justify-between gap-3"><div><span class="font-semibold">{{ task.name }}</span> <n-tag :bordered="false">{{ states[task.state] }}</n-tag> <n-tag type="info" :bordered="false">{{ task.providerName }}</n-tag><div class="mt-1 text-xs text-slate-400">{{ task.id }} · 保存至 {{ dateTime(task.expiresAt) }}<span v-if="task.sourceReportId"> · 来源报告 #{{ task.sourceReportId }}</span></div></div><n-button @click="router.replace('/phone-detection'); currentId = ''">新建检测</n-button></div>
+          <div class="my-4 flex flex-wrap items-center justify-between gap-3"><div><span class="font-semibold">{{ task.name }}</span> <n-tag :bordered="false">{{ states[task.state] }}</n-tag> <n-tag type="info" :bordered="false">{{ task.providerName }}</n-tag><div class="mt-1 text-xs text-slate-400">{{ task.id }} · 保存至 {{ dateTime(task.expiresAt) }}<span v-if="task.sourceReportId"> · 来源报告 #{{ task.sourceReportId }}</span></div></div><n-button @click="newTask">新建检测</n-button></div>
           <n-alert v-if="task.reason" type="warning" class="mb-4">{{ task.reason }}</n-alert>
           <n-card v-if="editable && !task.expired" title="1. 确认工作表与业主电话列" class="mb-5">
             <n-form-item label="检测服务商"><n-select v-model:value="selectedProvider" :options="providerOptions" /></n-form-item>
@@ -208,16 +221,16 @@ const historyColumns: DataTableColumns<TaskView> = [
     </n-tab-pane>
     <n-tab-pane name="history" tab="检测记录"><div class="flex gap-4"><n-form-item label="按服务商筛选"><n-select v-model:value="historyProvider" class="!w-48" :options="[{label:'全部服务商',value:null}, ...providerOptions.map(item => ({label:item.label.split(' · ')[0],value:item.value}))]" /></n-form-item><n-form-item v-if="authState.user?.role === 'admin'" label="按用户 ID 筛选"><n-input-number v-model:value="ownerId" :min="1" placeholder="全部用户" clearable /></n-form-item></div><n-alert v-if="historyQuery.error.value" type="error">{{ historyQuery.error.value.message }}</n-alert><n-data-table :columns="historyColumns" :data="historyQuery.data.value?.items || []" :loading="historyQuery.isFetching.value" :scroll-x="1000" class="my-4" /><n-pagination v-model:page="historyPage" :page-count="Math.max(1, Math.ceil((historyQuery.data.value?.total || 0)/20))" /></n-tab-pane>
   </n-tabs>
-  <n-modal :show="!!pendingAction" preset="card" title="确认检测操作" class="!w-[min(560px,95vw)]" @update:show="value => { if (!value) pendingAction = ''; }">
+  <n-modal v-if="route.path === '/phone-detection'" :show="!!pendingAction" preset="card" title="确认检测操作" class="!w-[min(560px,95vw)]" @update:show="value => { if (!value) pendingAction = ''; }">
     <template v-if="['start','resume','retry'].includes(pendingAction)"><p v-if="task?.billingMode === 'AMOUNT'" class="mb-4">将向{{ task.providerName }}提交 {{ outstanding }} 个去重号码，预计费用 {{ money(extraCost) }}。重试可能产生额外费用。</p><template v-else><p class="mb-3">将向秒达云提交 {{ outstanding }} 个去重后的明文手机号码，预计新增占用 {{ outstanding }} 次。除号码及接口鉴权参数外，不发送姓名、地址或整张表格。</p><div class="mb-4 rounded bg-slate-50 p-3 text-sm text-slate-600"><div>任务已占用 {{ task?.countUsage.occupied || 0 }} 次 · 单任务有效上限 {{ task?.effectiveTaskLimitCount || 0 }} 次</div><div>本地当前可用 {{ taskProviderSettings?.availableCount || 0 }} 次<span v-if="taskProviderSettings?.lastCalibratedAt"> · 最近校准 {{ dateTime(taskProviderSettings.lastCalibratedAt) }}</span></div></div><n-alert type="warning" class="mb-4">免费额度和套餐额度均按次数消耗。超时或响应异常时，原请求可能已经消耗次数；手动重试可能再次消耗。</n-alert></template><n-form-item v-if="task?.billingMode === 'AMOUNT'" label="任务累计费用上限（元，含已占用额度）"><n-input-number v-model:value="budgetYuan" :min="0" :precision="2" /></n-form-item><p class="text-sm text-slate-500">服务商在任务开始后不可更换；已确认、在途及可能消耗的请求均占用额度。</p></template>
     <p v-else>将停止提交新请求；已发出的请求仍会保存结果，并可能消耗额度。未提交号码保留为“待检测”。</p>
     <n-alert v-if="error" type="error" class="mt-3">{{ error }}</n-alert><template #footer><n-space justify="end"><n-button @click="pendingAction = ''">返回</n-button><n-button type="primary" :loading="busy" @click="executeAction">确认{{ pendingAction === 'start' ? '开始检测' : '操作' }}</n-button></n-space></template>
   </n-modal>
-  <n-modal v-model:show="adminModal" preset="card" title="服务商与额度设置" class="!w-[min(820px,95vw)]">
+  <n-modal v-if="route.path === '/phone-detection'" v-model:show="adminModal" preset="card" title="服务商与额度设置" class="!w-[min(820px,95vw)]">
     <p class="mb-5 text-sm text-slate-500">阿里云按人民币金额管理；秒达云按次数管理。本地次数来自人工核对，不是供应商实时余额。凭据不会返回页面。</p>
     <n-card v-for="item in providerDrafts" :key="item.provider" :title="item.providerName" size="small" class="mb-4"><div class="mb-3 flex justify-between"><n-checkbox v-model:checked="item.enabled">启用新任务</n-checkbox><n-tag>{{ item.providerState }}</n-tag></div><div v-if="item.billingMode === 'AMOUNT'" class="grid gap-x-4 md:grid-cols-2"><n-form-item label="每次查询单价（元）"><n-input-number v-model:value="item.unitYuan" :min="0" :precision="2" /></n-form-item><n-form-item label="累计额度上限（元）"><n-input-number v-model:value="item.accountYuan" :min="item.usedCents/100" :precision="2" /></n-form-item><n-form-item label="单任务费用上限（元）"><n-input-number v-model:value="item.taskYuan" :min="0" :precision="2" /></n-form-item><n-form-item label="每秒最多查询数"><n-input-number v-model:value="item.qps" :min="1" :max="300" /></n-form-item></div><template v-else><div class="mb-3 grid gap-2 rounded bg-slate-50 p-3 text-sm md:grid-cols-4"><div>本地可用<br><strong>{{ item.availableCount }} 次</strong></div><div>已确认消耗<br><strong>{{ item.confirmedCount }} 次</strong></div><div>在途预留<br><strong>{{ item.reservedCount }} 次</strong></div><div>待确认占用<br><strong>{{ item.uncertainCount }} 次</strong></div></div><div class="grid gap-x-4 md:grid-cols-2"><n-form-item label="单任务次数上限"><n-input-number v-model:value="item.taskLimitCount" :min="1" :max="100000000" :precision="0" /></n-form-item><n-form-item label="每秒最多查询数"><n-input-number v-model:value="item.qps" :min="1" :max="300" :precision="0" /></n-form-item></div><n-form-item label="接口核验证据说明（不含密钥或号码）"><n-input v-model:value="verificationEvidence" placeholder="核对应用、地址、凭据版本和既有脱敏证据" /></n-form-item><n-space class="mb-4"><n-button :disabled="!verificationEvidence.trim()" @click="verifyCountProvider(item)">记录接口核验</n-button><n-button @click="openLedger(item)">查看脱敏次数账本</n-button></n-space><div class="rounded border border-slate-200 p-3"><div class="mb-3 font-medium">初始化 / 校准次数</div><template v-if="!item.calibrating"><n-input v-model:value="calibrationReason" class="mb-3" placeholder="校准原因" /><n-button type="warning" @click="startCalibration(item)">进入校准模式</n-button></template><template v-else><n-alert type="warning" class="mb-3">校准中，秒达云不会发送新请求。只有在途和待确认均为 0 时才能提交绝对余额。</n-alert><div class="grid gap-x-4 md:grid-cols-2"><n-form-item label="供应商当前剩余次数"><n-input-number v-model:value="calibrationBalance" :min="0" :max="100000000" :precision="0" /></n-form-item><n-form-item label="脱敏证据说明"><n-input v-model:value="calibrationEvidence" placeholder="人工核对秒达云后台的时间和依据" /></n-form-item></div><n-space><n-button type="primary" :disabled="calibrationBalance === null || !calibrationEvidence.trim()" @click="completeCalibration(item)">确认校准</n-button><n-button @click="cancelCalibration(item)">取消校准</n-button></n-space></template></div></template></n-card>
     <n-form-item label="新任务文件保存天数"><n-input-number v-model:value="retention" :min="1" :max="365" /></n-form-item><n-alert v-if="error" type="error">{{ error }}</n-alert><template #footer><n-button type="primary" :loading="busy" @click="saveConfig">保存设置</n-button></template>
   </n-modal>
-  <n-modal v-model:show="ledgerModal" preset="card" title="秒达云脱敏次数账本" class="!w-[min(1000px,95vw)]"><div class="max-h-[65vh] overflow-auto"><table class="w-full text-left text-sm"><thead><tr class="border-b"><th class="p-2">时间</th><th>事件</th><th>变化</th><th>余额构成</th><th>原因/证据</th><th>操作</th></tr></thead><tbody><tr v-for="row in ledgerRows" :key="row.id" class="border-b align-top"><td class="p-2 whitespace-nowrap">{{ dateTime(row.createdAt) }}</td><td>{{ row.eventType }}<div class="text-xs text-slate-400">{{ row.attemptId || row.taskId || '—' }}</div></td><td>可用 {{ row.deltaAvailable >= 0 ? '+' : '' }}{{ row.deltaAvailable }}<br>确认 {{ row.deltaConfirmed >= 0 ? '+' : '' }}{{ row.deltaConfirmed }} / 在途 {{ row.deltaReserved >= 0 ? '+' : '' }}{{ row.deltaReserved }} / 待确认 {{ row.deltaUncertain >= 0 ? '+' : '' }}{{ row.deltaUncertain }}</td><td>可用 {{ row.availableAfter }}<br>确认 {{ row.confirmedAfter }} / 在途 {{ row.reservedAfter }} / 待确认 {{ row.uncertainAfter }}</td><td>{{ row.reason || '—' }}<div class="text-xs text-slate-400">{{ row.evidence }}</div></td><td><n-space v-if="canSettleLedger(row)" vertical><n-button size="tiny" @click="settleLedger(row, true)">确认已消耗</n-button><n-button size="tiny" @click="settleLedger(row, false)">确认未消耗</n-button></n-space></td></tr></tbody></table></div></n-modal>
-  <n-modal :show="!!rowDetail" preset="card" title="逐号码检测详情" class="!w-[min(700px,95vw)]" @update:show="value => { if (!value) rowDetail = undefined; }"><div v-for="number in rowDetail?.numbers" :key="`${number.column}-${number.ordinal}`" class="border-b border-slate-100 py-3"><div>{{ columnLetter(number.column) }} · {{ task?.headers[number.column-1] }} #{{ number.ordinal }} · {{ number.phone || '空白' }} <n-tag :type="number.status === 'NOT_EXIST' ? 'error' : ['SHUTDOWN','POWER_OFF','SUSPECTED_POWER_OFF','SILENT','RISK','SUSPECTED_EMPTY'].includes(number.status) ? 'warning' : number.status === 'NORMAL' ? 'success' : 'default'">{{ labels[number.status] }}</n-tag></div><p class="mt-2 text-sm text-slate-500">{{ number.providerName }}<span v-if="number.providerCode"> · 业务码 {{ number.providerCode }}</span> · {{ number.reason || '—' }}<span v-if="number.detectedAt"> · {{ dateTime(number.detectedAt) }}</span></p></div></n-modal>
+  <n-modal v-if="route.path === '/phone-detection'" v-model:show="ledgerModal" preset="card" title="秒达云脱敏次数账本" class="!w-[min(1000px,95vw)]"><div class="max-h-[65vh] overflow-auto"><table class="w-full text-left text-sm"><thead><tr class="border-b"><th class="p-2">时间</th><th>事件</th><th>变化</th><th>余额构成</th><th>原因/证据</th><th>操作</th></tr></thead><tbody><tr v-for="row in ledgerRows" :key="row.id" class="border-b align-top"><td class="p-2 whitespace-nowrap">{{ dateTime(row.createdAt) }}</td><td>{{ row.eventType }}<div class="text-xs text-slate-400">{{ row.attemptId || row.taskId || '—' }}</div></td><td>可用 {{ row.deltaAvailable >= 0 ? '+' : '' }}{{ row.deltaAvailable }}<br>确认 {{ row.deltaConfirmed >= 0 ? '+' : '' }}{{ row.deltaConfirmed }} / 在途 {{ row.deltaReserved >= 0 ? '+' : '' }}{{ row.deltaReserved }} / 待确认 {{ row.deltaUncertain >= 0 ? '+' : '' }}{{ row.deltaUncertain }}</td><td>可用 {{ row.availableAfter }}<br>确认 {{ row.confirmedAfter }} / 在途 {{ row.reservedAfter }} / 待确认 {{ row.uncertainAfter }}</td><td>{{ row.reason || '—' }}<div class="text-xs text-slate-400">{{ row.evidence }}</div></td><td><n-space v-if="canSettleLedger(row)" vertical><n-button size="tiny" @click="settleLedger(row, true)">确认已消耗</n-button><n-button size="tiny" @click="settleLedger(row, false)">确认未消耗</n-button></n-space></td></tr></tbody></table></div></n-modal>
+  <n-modal v-if="route.path === '/phone-detection'" :show="!!rowDetail" preset="card" title="逐号码检测详情" class="!w-[min(700px,95vw)]" @update:show="value => { if (!value) rowDetail = undefined; }"><div v-for="number in rowDetail?.numbers" :key="`${number.column}-${number.ordinal}`" class="border-b border-slate-100 py-3"><div>{{ columnLetter(number.column) }} · {{ task?.headers[number.column-1] }} #{{ number.ordinal }} · {{ number.phone || '空白' }} <n-tag :type="number.status === 'NOT_EXIST' ? 'error' : ['SHUTDOWN','POWER_OFF','SUSPECTED_POWER_OFF','SILENT','RISK','SUSPECTED_EMPTY'].includes(number.status) ? 'warning' : number.status === 'NORMAL' ? 'success' : 'default'">{{ labels[number.status] }}</n-tag></div><p class="mt-2 text-sm text-slate-500">{{ number.providerName }}<span v-if="number.providerCode"> · 业务码 {{ number.providerCode }}</span> · {{ number.reason || '—' }}<span v-if="number.detectedAt"> · {{ dateTime(number.detectedAt) }}</span></p></div></n-modal>
 </template>

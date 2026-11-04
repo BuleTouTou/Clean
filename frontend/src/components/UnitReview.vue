@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { useRoute } from "vue-router";
 import { onBeforeUnmount, onMounted, ref, watch, computed } from "vue";
 import { useMutation } from "@tanstack/vue-query";
 import { NAlert, NButton, NCard, NCollapse, NCollapseItem, NInput, NModal, NPagination, NSelect, NSpace, NSpin, NTag, useMessage } from "naive-ui";
 import { api, type UnitReviewItem, type UnitReviewDetail, type UnitSummary, type UnitConfirmation } from "../api";
 import { dictionaryOptions, validateConfirmation, batchCandidates } from "../unit-review";
 
+const route = useRoute();
 const props = defineProps<{ taskId: string }>();
 const emit = defineEmits<{ complete: [UnitSummary]; blocked: [boolean]; refresh: [] }>();
 const message = useMessage();
@@ -182,11 +184,11 @@ async function refreshDictionary() {
       <n-button type="primary" :disabled="busy || !ready || !!dirtyCount || !!error" @click="continueToExport">完成单元复核并继续</n-button>
     </div>
   </n-card>
-  <n-modal v-model:show="showRefresh" preset="card" title="采用新版字典重新分析" class="!w-[min(580px,95vw)]" :mask-closable="false">
+  <n-modal v-if="route.path === '/'" v-model:show="showRefresh" preset="card" title="采用新版字典重新分析" class="!w-[min(580px,95vw)]" :mask-closable="false">
     <p class="mb-4">存在新版字典时，将撤销本批次的楼盘、栋座及单元确认，并返回楼盘审核重新核对。原始文件保留；没有新版时保持当前确认。</p>
     <n-space justify="end"><n-button :disabled="busy" @click="showRefresh = false">取消</n-button><n-button type="primary" :disabled="busy" @click="refreshDictionary">采用新版并重新核对</n-button></n-space>
   </n-modal>
-  <n-modal :show="!!batch" preset="card" title="同规则批量确认预览" class="!w-[min(620px,95vw)]" @update:show="value => { if (!value && !busy) batch = null; }">
+  <n-modal v-if="route.path === '/'" :show="!!batch" preset="card" title="同规则批量确认预览" class="!w-[min(620px,95vw)]" @update:show="value => { if (!value && !busy) batch = null; }">
     <p class="mb-3">仅确认当前页符合相同规则的 {{ batch?.length || 0 }} 组；排除 {{ excluded }} 组。整栋单元数始终按整批源数据统计。</p>
     <p v-for="item in batch || []" :key="item.key" class="mb-2">{{ item.estate }} {{ item.building }}：{{ item.rawUnit }} → {{ item.final }}（{{ item.rowCount }}行）</p>
     <n-space justify="end"><n-button :disabled="busy" @click="batch = null">取消</n-button><n-button type="primary" :disabled="busy || !batch?.length" @click="applyBatch">确认并保存这些记录</n-button></n-space>

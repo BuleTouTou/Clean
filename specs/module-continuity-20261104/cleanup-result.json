@@ -1,0 +1,40 @@
+{
+  "ok": true,
+  "removed": [
+    {
+      "path": "/srv/xiaoniu/beijing/clean/ui-patches/20261104-module-continuity/deployment-image-context",
+      "logicalBytes": 1248256
+    },
+    {
+      "path": "/srv/xiaoniu/beijing/clean/ui-patches/20261104-module-continuity/frontend",
+      "logicalBytes": 1247929
+    },
+    {
+      "path": "/srv/xiaoniu/beijing/clean/ui-patches/module-continuity-20261104.tar.gz",
+      "logicalBytes": 382406
+    }
+  ],
+  "removedLogicalBytes": 2878591,
+  "diskFreeBytesBefore": 226722086912,
+  "diskFreeBytesAfter": 226725142528,
+  "diskFreeDeltaBytes": 3055616,
+  "publicFileCount": 33,
+  "taskProcessesUnchanged": true,
+  "business": {
+    "authenticated": true,
+    "apiVersion": "0.2.23",
+    "statusReadable": true,
+    "requiredResourcesPresent": true,
+    "mainProcessTaskCount": 20,
+    "dictionaryVersion": 9,
+    "dictionaryReadable": true,
+    "memoryReadable": true,
+    "reportsReadable": true,
+    "reportCount": 35
+  },
+  "rollbackArchiveComplete": true,
+  "rollbackImageComplete": true,
+  "currentRebuildImageComplete": true,
+  "retainedLegacyAndWorkerDependencies": true,
+  "verificationSessionLoggedOut": true
+}

@@ -1,0 +1,154 @@
+{
+  "ok": true,
+  "uiRelease": "module-continuity-20261104",
+  "apiVersion": "0.2.23",
+  "sourceCommit": "7105f1501ed235b95549314e7b06704f1d2f0ed3",
+  "backupDirectory": "/srv/xiaoniu/beijing/clean/ui-patches/20261104-module-continuity/deployment-20261104T054328368973Z",
+  "diskFreeBytesBefore": 226739859456,
+  "protectedProcessesBefore": {
+    "clean-role-review-prod-worker-1": {
+      "id": "5925309c0f6d7c92db9b56103db6d39d1507d1cabfba443faeaf576255f87ac4",
+      "imageId": "sha256:8c38884fda19f496b3079b55bb90c84ad2d58b56d596a097d8f49b428783f882",
+      "configuredImage": "housing-cleaner:v0.2.21-role-review-final-oss",
+      "startedAt": "2026-10-16T06:21:41.725471851Z",
+      "status": "running",
+      "running": true,
+      "restartCount": 0,
+      "health": null
+    },
+    "clean-role-bulk-prod-app-1": {
+      "id": "0fde8212221fed6bacb57aa84bb765f807dea81ffada6f4c2a8e8546beb1b3fb",
+      "imageId": "sha256:9c1b66081b9f75c549c3ed49f0a75bedc5eed255059fb794ee62486ff065b504",
+      "configuredImage": "housing-cleaner:v0.2.22-role-bulk-oss",
+      "startedAt": "2026-10-16T06:21:41.700772417Z",
+      "status": "running",
+      "running": true,
+      "restartCount": 0,
+      "health": "healthy"
+    },
+    "clean-review-memory-prod-app-1": {
+      "id": "bd96aa4601026e499d589c3eacdf9640c5c4d013c47817d63b1be8c0f1a65a74",
+      "imageId": "sha256:1cd7e9371bf487a11e9333ac560fe035fb29fad1ec46930e0ce940a379842c93",
+      "configuredImage": "housing-cleaner:v0.2.23-review-memory-oss",
+      "startedAt": "2026-10-16T06:21:41.751461389Z",
+      "status": "running",
+      "running": true,
+      "restartCount": 0,
+      "health": "healthy"
+    }
+  },
+  "deletionsPerformed": [],
+  "automaticCleanupPerformed": false,
+  "businessBefore": {
+    "authenticated": true,
+    "apiVersion": "0.2.23",
+    "statusReadable": true,
+    "requiredResourcesPresent": true,
+    "mainProcessTaskCount": 20,
+    "dictionaryVersion": 9,
+    "dictionaryReadable": true,
+    "memoryReadable": true,
+    "reportsReadable": true,
+    "reportCount": 35
+  },
+  "staticBackup": {
+    "archive": "/srv/xiaoniu/beijing/clean/ui-patches/20261104-module-continuity/deployment-20261104T054328368973Z/static-before.tar.gz",
+    "sha256": "ddbeab2947550ce2461ae4dd5915c0750a3866ab9d687285a146722b95dd62e4",
+    "fileCount": 372,
+    "bytes": 5261782
+  },
+  "rebuildImage": {
+    "tag": "housing-cleaner:v0.2.23-module-continuity-20261104-oss",
+    "id": "sha256:21866d37acce083e21189edfc8cde4c354f2f36f0dcd60beaf6acf167052c70d",
+    "baseTag": "housing-cleaner:v0.2.23-review-memory-unitui-oss",
+    "baseId": "sha256:e2913f7672200649ea5e8a5c919a9bece32499539c101df892e7d7e015444807",
+    "manifestSha256": "4b4cd7656c851780bd0000da1e2ab6e5594072e1f4d4f13fe9b6d8c2b648d9cf"
+  },
+  "publicAssetHashes": {
+    "assets/Alert-B1Qme2fI.js": "362a47caf395c2490179725126efb1acea4095918b4519351039b779a4211fc1",
+    "assets/Card-DpXvXsn1.js": "14d271c29610771d0ccd59af7776dcca8c6c09736f921a31032f592229a3fbd6",
+    "assets/CheckboxGroup-V9FS44K3.js": "b82ed88042b79d65aea25830901e0ed7bca1c587a5c04fd30777e76fb0081c20",
+    "assets/ChevronLeft-D1JSYcuE.js": "1355a9f983a2ef1dcf14eb1a56483f4ac35b67671133aa16d3e4ad43d00b951c",
+    "assets/DataTable-CtpQWm2n.js": "0ee3d1e6bee4167dbb87d10e1818943fd548eda4d9d56219adaf225a8119a4dd",
+    "assets/Form-CfdujktN.js": "69cd162ca1d4fafbf0c829bc463e2ecfe8ede84b9b2da59b9af9e7cc0862ac38",
+    "assets/FormItem-B0I2jUaN.js": "c99cdb69eeb038f0548a784fc20576d39c3bf221bdc25160948fc5be1b4bb3ab",
+    "assets/InputNumber-95SgXeo7.js": "a7b77a1aff869db55d768857b3102eed5a9eb6c122be53876f398f781baa5146",
+    "assets/Modal-KNeDjCKv.js": "6233b7a8e0fbb780e209a9a908fbbcc61b4d97ce6ffe01338d0d54997a34c12e",
+    "assets/PersonnelImport.vue_vue_type_script_setup_true_lang-wppS1o_U.js": "8de9cf7bd1a87d3a8b399026d484ab6a3bee4b610634a19efbb7fed76d99f28a",
+    "assets/RadioGroup-Db4U4qBl.js": "118f12c40b1f679be41aeba606ed6d3468ceac6b2897bbf44fca7ab2a15250a0",
+    "assets/Select-CnW8xi45.js": "60283181c6ba461d363e5f8affa6d58b0437aedec5b9922fcfa3a8e1153bdaa2",
+    "assets/Space-DKHVEvuY.js": "37d9f95b5259940f16d2a7a0bf98d3dc1a1c8946d88c5dd5a55e233bfe8603a2",
+    "assets/Spin-yiRwWzC5.js": "307f78a5294069724f1d08ee6a247dc590e904901f4408d65cb0d09583079374",
+    "assets/change-password-Bb1NKxB-.js": "275400031ded1e8e2889791a4b9c8b9be96d09e74e365a52b25df2dac0f4304c",
+    "assets/datetime-CEPiXM-R.js": "a7c2b1b48ccf5c19e8ae6383a6a510b1e9c690a1f395287e1ff1a321fba075e0",
+    "assets/index-0_KIRRl6.js": "d04448f8c55b82556a0a18f80c4d47298117c0249b3076003e77252f7ce32c4c",
+    "assets/index-Ad8dIbeR.js": "67253f92d6c3d709e59cb730bd8c2d0ba003c8dca1d01e467190468733927e28",
+    "assets/index-BcBMJbp7.js": "aaead04e32de871d4b1d657c3c788a9964f9134649e9f3c27e7578fa8ede849d",
+    "assets/index-BoGFPAUd.js": "80d6940b048b14714da06cf6619eae2563485916263977fcc1454308afbaf9b9",
+    "assets/index-BvQ7Gmhd.css": "828a88e7b3998fbae7e516833583ec1a9167f24eb374ee5576c9d9d120533448",
+    "assets/index-CdsQQZaw.js": "bb46397d2b394f17c8f8f9c5f49a8bc2566905144ecb451c6dc44f07e543a238",
+    "assets/index-Ch2ChHoX.js": "2ba85194ee8d72da1f7f704368b368a9104ceb9b2d545a9a22b6f92c0d96e166",
+    "assets/index-CqCZi4-L.js": "59b0ffdd1f6ef8e29a4965cf35933a961744c0689d3eb5ea833fa2543ea4c2b4",
+    "assets/index-DhoEQ4s-.css": "8e4300dd385bb3ea389d53da3e092b5eda076d383539b01d65a68b1a749f5af9",
+    "assets/login-BgoDKIJJ.js": "6fc5dfe28524a7a864af66fec11279b13551abcd4f587da2f24e0966327a31e0",
+    "assets/review-memory-CYxrY89G.js": "c4c48685a2c2aca3fd274379180ec11726837812ef8c0b2c99afe6811ae1e91e",
+    "assets/review-memory-DFW0Jh64.js": "7640174768b21093ed3f7cd3a0b4d66e9b4cd3198583ff1682b112345a096c37",
+    "assets/use-message-CmRGLpFl.js": "010d867a3fddbf01372b4017de151695a4c2ab332604161bd31fe6a13c2fc282",
+    "assets/useMutation-DHo3ZMJv.js": "9fabb556728a98ba1af5b0011438e436a9efb921dde64a443cfafa175e302d99",
+    "assets/useQuery-Ba1ifBl4.js": "0cc003a8eee5225868050d7850021bee1846abbcc8652502d43052a08fd17012",
+    "index.html": "aaa48ded7847cf5ff98b41f15a77b7df2cad1deee7965a3c2a279a6be04641a6",
+    "release.json": "c1fbcb8024095659b82bb51669788421195934bd98d165f0463927325d8c35be"
+  },
+  "businessAfter": {
+    "authenticated": true,
+    "apiVersion": "0.2.23",
+    "statusReadable": true,
+    "requiredResourcesPresent": true,
+    "mainProcessTaskCount": 20,
+    "dictionaryVersion": 9,
+    "dictionaryReadable": true,
+    "memoryReadable": true,
+    "reportsReadable": true,
+    "reportCount": 35
+  },
+  "protectedProcessesAfter": {
+    "clean-role-review-prod-worker-1": {
+      "id": "5925309c0f6d7c92db9b56103db6d39d1507d1cabfba443faeaf576255f87ac4",
+      "imageId": "sha256:8c38884fda19f496b3079b55bb90c84ad2d58b56d596a097d8f49b428783f882",
+      "configuredImage": "housing-cleaner:v0.2.21-role-review-final-oss",
+      "startedAt": "2026-10-16T06:21:41.725471851Z",
+      "status": "running",
+      "running": true,
+      "restartCount": 0,
+      "health": null
+    },
+    "clean-role-bulk-prod-app-1": {
+      "id": "0fde8212221fed6bacb57aa84bb765f807dea81ffada6f4c2a8e8546beb1b3fb",
+      "imageId": "sha256:9c1b66081b9f75c549c3ed49f0a75bedc5eed255059fb794ee62486ff065b504",
+      "configuredImage": "housing-cleaner:v0.2.22-role-bulk-oss",
+      "startedAt": "2026-10-16T06:21:41.700772417Z",
+      "status": "running",
+      "running": true,
+      "restartCount": 0,
+      "health": "healthy"
+    },
+    "clean-review-memory-prod-app-1": {
+      "id": "bd96aa4601026e499d589c3eacdf9640c5c4d013c47817d63b1be8c0f1a65a74",
+      "imageId": "sha256:1cd7e9371bf487a11e9333ac560fe035fb29fad1ec46930e0ce940a379842c93",
+      "configuredImage": "housing-cleaner:v0.2.23-review-memory-oss",
+      "startedAt": "2026-10-16T06:21:41.751461389Z",
+      "status": "running",
+      "running": true,
+      "restartCount": 0,
+      "health": "healthy"
+    }
+  },
+  "taskProcessesNotRestarted": true,
+  "previousAssetsRetained": true,
+  "rollbackImage": {
+    "tag": "housing-cleaner:v0.2.23-review-memory-unitui-oss",
+    "id": "sha256:e2913f7672200649ea5e8a5c919a9bece32499539c101df892e7d7e015444807"
+  },
+  "diskFreeBytesAfter": 226725113856,
+  "verificationSessionLoggedOut": true
+}

@@ -1,6 +1,6 @@
 # ECS 部署
 
-当前业务版本为 **v0.2.22**，发布目录为 `/srv/xiaoniu/beijing/clean/releases/v0.2.22-20261013-role-bulk`，正式入口为 https://dataclean.cfang.com 。发布、迁移、验收和回退见 [角色人批量处理发布记录](../specs/v0.2.22-role-bulk/deployment.md)。当前为一个 HTTP 主服务（18772，2 GiB）与一个独立号码 worker（768 MiB），使用现有 PostgreSQL 和 OSS；仅保留 v0.2.22 与 v0.2.21 回退镜像。角色完善可选，按角色筛选人员后统一修改其所有项目、所有角色。本次不改数据库结构或付费号码调用设置。下文保留早期部署历史，不可直接覆盖当前运行配置。
+当前后端 API 版本为 **v0.2.23**，业务发布目录为 `/srv/xiaoniu/beijing/clean/releases/v0.2.23-20261016-review-memory`，正式入口为 https://dataclean.cfang.com 。2026-11-04 已发布界面补丁 `module-continuity-20261104`，修复清洗和号码检测在同页切换模块时丢失进度的问题；清洗主服务、旧批次服务和独立号码 worker 均未重启。当前完整重建镜像为 `housing-cleaner:v0.2.23-module-continuity-20261104-oss`，保留上一界面完整镜像及原静态备份，并继续保留正在使用的旧批次代理和 worker 依赖。实际运行、验证和清理记录见 [本次发布验收](../specs/module-continuity-20261104/verification.md)，原 v0.2.23 发布见 [确认记忆验收](../specs/v0.2.23-review-memory/verification.md)。下文为早期部署历史，不可直接覆盖当前运行配置。
 
 本次迁移复用衡拍 ECS 的共享 PostgreSQL / MinIO 和 `1panel-network`，全新初始化，不导入 CloudBase 用户、任务、报告和文件。域名为 `dataclean.cfang.com`。
 

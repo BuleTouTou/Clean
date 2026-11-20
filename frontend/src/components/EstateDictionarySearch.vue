@@ -72,7 +72,7 @@ async function add(candidate: EstateReviewCandidate) {
           <li v-for="candidate in results" :key="candidate.id" class="flex items-center justify-between gap-3 py-3">
             <div>
               <div class="font-medium">{{ candidate.outputName }}</div>
-              <div class="text-xs text-slate-500">{{ candidate.district }} · {{ candidate.businessArea }} · 覆盖 {{ candidate.coverageCount }}/{{ group.buildingCount }} · 唯一 {{ candidate.uniqueCoverageCount }}</div>
+              <div class="text-xs text-slate-500">{{ candidate.district }} · {{ candidate.businessArea }} · 覆盖 {{ candidate.coverageCount }}/{{ group.buildingCount }} · 唯一 {{ candidate.uniqueCoverageCount }}<span v-if="candidate.districtConflict" class="text-amber-700"> · 与原表行政区不同</span></div>
             </div>
             <n-button size="small" :loading="adding === candidate.id" :disabled="candidateMembership(group, candidate.id) === 'all' || !!adding || loading" @click="add(candidate)">{{ candidateMembership(group, candidate.id) === 'all' ? "已加入全部栋座" : candidateMembership(group, candidate.id) === 'partial' ? "补入其余栋座" : "添加到候选" }}</n-button>
           </li>

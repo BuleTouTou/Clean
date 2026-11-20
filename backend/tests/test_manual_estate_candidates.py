@@ -90,3 +90,46 @@ def test_old_partial_candidate_can_be_added_to_all_without_changing_choices(simi
     reviews = core.building_review(current, choices, {key: "batch-manual" for key in choices})
     assert len(reviews) == 1 and reviews[0]["raw"] == "1号楼"
     assert reviews[0]["allowCustom"] and not reviews[0]["confirmed"]
+
+
+@pytest.mark.parametrize("kind", ["sale", "rent"])
+@pytest.mark.parametrize("district", ["密云区", "丰台区", ""])
+def test_short_name_with_district_suffix_appears_for_review(monkeypatch, kind, district):
+    target = {**estate("百合园（丰台）"), "行政区": "丰台区"}
+    near_city = {**estate("狮子城百合园"), "行政区": "环京线"}
+    lane = {**estate("百合园胡同"), "行政区": "西城区"}
+    unrelated = [estate(f"{letter}合园小区") for letter in "ABCDEFGH"]
+    monkeypatch.setattr(core, "load_estates", lambda: [target, near_city, lane, *unrelated])
+    monkeypatch.setattr(core, "load_unit_catalog", lambda: unit_catalog([
+        (entry["楼盘"], "", "1号楼", "无单元") for entry in [target, near_city, *unrelated]
+    ]))
+    monkeypatch.setattr(core, "jload", lambda _path, default: default)
+    current = {"kind": kind, "mapping": {"原名": "小区", "原栋": "栋幢", "原区": "城区"},
+               "rows": [{"_row": 115, "原名": "百合园小区", "原栋": "1", "原区": district}]}
+    if kind == "sale":
+        current["unit_rules_version"] = core.unit_rules.VERSION
+
+    groups, errors = core.estate_review(current)
+
+    assert not errors and not current["estate_auto"]
+    group = groups[0]
+    assert group["sourceDistricts"] == ([district] if district else [])
+    assert {item["outputName"] for item in group["candidates"]} >= {
+        target["楼盘"], near_city["楼盘"], lane["楼盘"]}
+    candidate = group["candidates"][0]
+    assert candidate["outputName"] == target["楼盘"]
+    assert candidate["coverageCount"] == candidate["uniqueCoverageCount"] == 1
+    assert candidate["districtConflict"] == (district == "密云区")
+    key = group["buildings"][0]["key"]
+    assert candidate["id"] in group["buildings"][0]["candidateIds"]
+    if district == "密云区":
+        assert not candidate["canApplyAll"] and not candidate["canApplyCompatible"]
+        for method in ("batch-all", "batch-compatible", "batch-manual"):
+            with pytest.raises(ValueError, match="原表行政区不符"):
+                core.apply_estate_selections(current, {key: candidate["id"]}, {key: method})
+    else:
+        assert candidate["canApplyAll"]
+    search = core.search_estate_dictionary(current, group["key"], "百合园")
+    found = next(item for item in search["items"] if item["id"] == candidate["id"])
+    assert found["districtConflict"] == candidate["districtConflict"]
+    assert found["coverageCount"] == candidate["coverageCount"]

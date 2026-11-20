@@ -435,6 +435,7 @@ function applyEstateCandidate(group: EstateReviewGroup, candidate: EstateReviewC
 }
 
 function manualBatchKeys(group: EstateReviewGroup, candidate: EstateReviewCandidate): string[] {
+  if (candidate.districtConflict) return [];
   return group.buildings.filter((building) => building.candidateIds.includes(candidate.id)).map((building) => building.key);
 }
 
@@ -795,7 +796,7 @@ async function exportFile(cleanOnly: boolean) {
                   待确认 {{ group.buildings.filter((item) => !estateSelected[item.key]).length }} 项
                 </n-tag>
               </div>
-              <div class="mt-1 truncate text-xs text-slate-500">栋座：{{ groupBuildingSummary(group) }}</div>
+              <div class="mt-1 truncate text-xs text-slate-500">栋座：{{ groupBuildingSummary(group) }}<span v-if="group.sourceDistricts?.length"> · 原表行政区：{{ group.sourceDistricts.join("、") }}</span></div>
             </div>
           </template>
 
@@ -827,6 +828,7 @@ async function exportFile(cleanOnly: boolean) {
               <div class="mt-3 flex flex-wrap gap-2 text-xs">
                 <n-tag size="small" type="info" :bordered="false">覆盖 {{ candidate.coverageCount }}/{{ group.buildingCount }}</n-tag>
                 <n-tag size="small" type="success" :bordered="false">唯一 {{ candidate.uniqueCoverageCount }}</n-tag>
+                <n-tag v-if="candidate.districtConflict" size="small" type="warning" :bordered="false">与原表行政区不同</n-tag>
                 <n-tag v-if="candidate.conflictCount" size="small" type="warning" :bordered="false">冲突 {{ candidate.conflictCount }}</n-tag>
                 <n-tag v-if="candidate.unknownBuildingKeys.length" size="small" :bordered="false">缺少期名依据 {{ candidate.unknownBuildingKeys.length }}</n-tag>
               </div>

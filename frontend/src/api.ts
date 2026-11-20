@@ -25,6 +25,7 @@ export interface EstateReviewCandidate {
   coverageCount: number;
   uniqueCoverageCount: number;
   conflictCount: number;
+  districtConflict?: boolean;
   canApplyAll: boolean;
   canApplyCompatible: boolean;
 }
@@ -32,6 +33,7 @@ export interface EstateReviewGroup {
   key: string;
   raw: string;
   rawVariants: string[];
+  sourceDistricts?: string[];
   rows: number[];
   buildings: EstateReviewBuilding[];
   buildingCount: number;

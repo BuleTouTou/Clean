@@ -14,7 +14,7 @@ import openpyxl
 from .db import init_db, load_setting, save_report, save_setting
 from .storage import get_storage
 from .workbook_preview import inspect_xlsx
-from . import unit_rules
+from . import estate_candidate_names, unit_rules
 
 # core.py 位于 backend/ 包内，项目根目录是其父目录。
 ROOT = Path(__file__).resolve().parent.parent
@@ -39,7 +39,7 @@ FILES = {
     "sale": "售房数据导入模版.xlsx",
     "rent": "租房数据导入模版 .xlsx",
 }
-RULE_VERSION = "1.3.1"
+RULE_VERSION = "1.3.2"
 MANUAL_ESTATE_NAME_SIMILARITY = 0.75
 TASKS: dict[str, dict] = {}
 DOWNLOADS: dict[str, Path] = {}
@@ -354,13 +354,19 @@ def candidate_for_building(candidate, raw_building, catalog):
     compatibility=estate_building_compatibility(candidate,raw_building,catalog)
     return {**candidate,"buildingState":compatibility["state"],"matchedBuildings":compatibility["matchedBuildings"],"buildingPhases":compatibility["phases"]}
 
+def estate_candidate_district_conflict(review, candidate):
+    source_districts=review.get("sourceDistricts", ())
+    district=estate_candidate_names.district_label(candidate.get("行政区"))
+    return bool(district and source_districts and any(source != district for source in source_districts))
+
 def group_estate_reviews(reviews):
     groups={}
     for review in reviews:
         group_key=estate_norm(review.get("raw",""),True) or "__empty_community__"
-        group=groups.setdefault(group_key,{"key":group_key,"raw":review.get("raw","") or "","rawVariants":set(),"rows":set(),"buildings":[],"candidateMap":{}})
+        group=groups.setdefault(group_key,{"key":group_key,"raw":review.get("raw","") or "","rawVariants":set(),"rows":set(),"sourceDistricts":set(),"buildings":[],"candidateMap":{}})
         group["rawVariants"].add(review.get("raw","") or "")
         group["rows"].update(review.get("rows",[]))
+        group["sourceDistricts"].update(review.get("sourceDistricts",()))
         child={"key":review["key"],"rawBuilding":review.get("rawBuilding","") or "","rows":review.get("rows",[]),"candidateIds":[candidate["candidate_id"] for candidate in review.get("candidates",[])]}
         group["buildings"].append(child)
         for candidate in review.get("candidates",[]):
@@ -368,6 +374,8 @@ def group_estate_reviews(reviews):
                 "id":candidate["candidate_id"],"outputName":candidate["match_name"],"estate":candidate["楼盘"],"phase":candidate.get("期名",""),"district":candidate.get("行政区",""),"businessArea":candidate.get("商圈",""),"score":candidate.get("score",0),"compatibleBuildingKeys":[],"uniqueBuildingKeys":[],"unknownBuildingKeys":[],
             })
             summary["score"]=max(summary["score"],candidate.get("score",0))
+            summary["districtConflict"]=summary.get("districtConflict",False) or estate_candidate_district_conflict(review,candidate)
+            summary["reviewNameMatch"]=summary.get("reviewNameMatch",False) or candidate.get("reviewNameMatch",False)
             state=candidate.get("buildingState","unknown")
             if state in ("unique","compatible"): summary["compatibleBuildingKeys"].append(review["key"])
             if state=="unique": summary["uniqueBuildingKeys"].append(review["key"])
@@ -380,14 +388,15 @@ def group_estate_reviews(reviews):
             candidate["coverageCount"]=len(candidate["compatibleBuildingKeys"])
             candidate["uniqueCoverageCount"]=len(candidate["uniqueBuildingKeys"])
             candidate["conflictCount"]=candidate["coverageCount"]-candidate["uniqueCoverageCount"]
-            candidate["canApplyAll"]=bool(building_keys) and set(candidate["uniqueBuildingKeys"])==set(building_keys)
-            candidate["canApplyCompatible"]=bool(candidate["compatibleBuildingKeys"])
+            candidate["canApplyAll"]=not candidate["districtConflict"] and bool(building_keys) and set(candidate["uniqueBuildingKeys"])==set(building_keys)
+            candidate["canApplyCompatible"]=not candidate["districtConflict"] and bool(candidate["compatibleBuildingKeys"])
             candidates.append(candidate)
         group["rawVariants"]=sorted(group["rawVariants"])
         group["rows"]=sorted(group["rows"])
+        group["sourceDistricts"]=sorted(group["sourceDistricts"])
         group["buildingCount"]=len(group["buildings"])
         group["unresolvedCount"]=len(group["buildings"])
-        group["candidates"]=sorted(candidates,key=lambda item:(not item["canApplyAll"],-item["coverageCount"],-item["uniqueCoverageCount"],-item["score"],item["outputName"],item["id"]))
+        group["candidates"]=sorted(candidates,key=lambda item:(not item.pop("reviewNameMatch"),item["districtConflict"],not item["canApplyAll"],-item["coverageCount"],-item["uniqueCoverageCount"],-item["score"],item["outputName"],item["id"]))
         result.append(group)
     return result
 
@@ -437,14 +446,20 @@ def estate_review(task, progress=None):
             if t and t!="__ignore__": src_by_target.setdefault(t,[]).append(src)
     community_src=src_by_target.get("小区",[])
     building_src=src_by_target.get("栋幢",[])
+    district_src=src_by_target.get("城区",[])
     if not community_src: return [], [{"type":"小区没有映射字段","count":len(rows)}]
 
     # 名称、别名和院号组合只准备一次，后续各栋座共享这份只读名称索引。
-    exact={}; compact={}; name_profiles=[]; courtyard_prefixes={}; prefix_by_names={}; building_identities={}
+    exact={}; compact={}; review_names={}; name_profiles=[]; courtyard_prefixes={}; prefix_by_names={}; building_identities={}
     def names_key(estate):
         return estate.get("stable_id",""),estate["楼盘"],estate.get("期名",""),estate.get("别名","")
     for e in estates:
         base_names=estate_match_names(e)
+        district=estate_candidate_names.district_label(e.get("行政区"))
+        for name in base_names:
+            review_name=estate_candidate_names.review_name(name,district)
+            if review_name:
+                review_names.setdefault(match_norm(review_name,True),[]).append(e)
         prefix_identity=e.get("stable_id") or e["楼盘"]
         if prefix_identity not in courtyard_prefixes:
             buildings=phase_building_index(e,unit_catalog) if e.get("stable_id") else unit_index.get(e["楼盘"],{})
@@ -497,7 +512,9 @@ def estate_review(task, progress=None):
         raw=" ".join(str(r.get(s) or "").strip() for s in community_src).strip()
         raw_build=" ".join(str(r.get(s) or "").strip() for s in building_src).strip()
         key=community_decision_key(raw,raw_build); hint=match_hint(raw) or match_hint(raw_build)
-        group=groups.setdefault(key,{"raw":raw,"rawBuilding":raw_build,"hint":hint,"buildings":set(),"rows":[]}); group["rows"].append(r["_row"])
+        group=groups.setdefault(key,{"raw":raw,"rawBuilding":raw_build,"hint":hint,"buildings":set(),"rows":[],"sourceDistricts":set()})
+        group["rows"].append(r["_row"])
+        group["sourceDistricts"].update(filter(None,(estate_candidate_names.district_label(r.get(field)) for field in district_src)))
         if raw_build: group["buildings"].add(raw_build)
     report("正在整理楼盘与栋座",len(rows),len(rows))
     reviews=[]; auto={}
@@ -558,9 +575,18 @@ def estate_review(task, progress=None):
             source_candidates=name_candidates
             if source_candidates:
                 scored_candidates=[{**candidate,"score":1.0} for candidate in source_candidates]
+            source_districts=group["sourceDistricts"]
+            source_district=next(iter(source_districts)) if len(source_districts)==1 else ""
+            review_name=match_norm(estate_candidate_names.review_name(raw,source_district),True)
+            normalized_matches=review_names.get(review_name,())
+            # 小区后缀和区县括注仅用于补充人工候选，不进入任何自动确认分支。
+            existing_ids={candidate["candidate_id"] for candidate in source_candidates}
+            scored_candidates.extend({**candidate,"score":1.0,"reviewNameMatch":True}
+                                     for candidate in normalized_matches if candidate["candidate_id"] not in existing_ids)
             # 同名但栋座不覆盖时仍需召回相关楼盘，精确名称不能截断人工审核候选。
             if not source_candidates or (raw_build and all(with_building(e)["buildingState"]=="incompatible" for e in source_candidates)):
-                related,fuzzy,similar_names=recalled_names(raw_name,match_norm(match_text,True))
+                recall_name=review_name if normalized_matches and not source_candidates else raw_name
+                related,fuzzy,similar_names=recalled_names(recall_name,match_norm(match_text,True))
                 # 只有名称召回复用；模糊候选的栋座优先排序仍按当前栋座重新计算。
                 if related:
                     recalled=related
@@ -574,7 +600,7 @@ def estate_review(task, progress=None):
                 candidates.append({**with_building(candidate),"community_building_prefix":prefix})
             rank={"unique":0,"compatible":1,"unknown":2,"incompatible":3}
             candidates=sorted(candidates,key=lambda candidate:(rank.get(candidate["buildingState"],4),-candidate["score"],candidate["match_name"]))
-            reviews.append({"key":key,"raw":raw,"rawBuilding":raw_build,"phaseHint":hint,"buildings":raw_buildings,"rows":rownums,"candidates":candidates,"selected":"","selectionMethod":""})
+            reviews.append({"key":key,"raw":raw,"rawBuilding":raw_build,"phaseHint":hint,"buildings":raw_buildings,"rows":rownums,"candidates":candidates,"selected":"","selectionMethod":"","sourceDistricts":sorted(source_districts)})
         now=time.monotonic()
         if completed==len(groups) or now-last_progress>=.1:
             report("正在检查楼盘",completed,len(groups)); last_progress=now
@@ -789,6 +815,8 @@ def apply_estate_selections(task, selected=None, selection_methods=None):
         if candidate is None: raise ValueError(f"小区审核候选无效：{review.get('raw','')} {review.get('rawBuilding','')}")
         method=selection_methods.get(key,selection_methods.get(review.get("raw",""),"manual"))
         if method not in SELECTION_METHODS: raise ValueError("小区审核确认方式无效")
+        if method != "manual" and estate_candidate_district_conflict(review,candidate):
+            raise ValueError("候选与原表行政区不符，需逐栋核实")
         if method=="batch-compatible" and candidate.get("buildingState") not in ("unique","compatible"):
             raise ValueError("批量操作包含不兼容栋座")
         provisional[key]=(candidate,method)

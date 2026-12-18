@@ -19,6 +19,18 @@ PROVIDERS = ('ALIYUN', 'MIAODAYUN')
 PROVIDER_NAMES = {'ALIYUN':'阿里云', 'MIAODAYUN':'秒达云'}
 PROVIDER_INTERFACES = {'ALIYUN':'PhoneNumberStatusForPublic', 'MIAODAYUN':'POST /api/open/blank/check'}
 
+TRANSPORT_ERRORS = (
+    ({'ConnectTimeout', 'ConnectTimeoutError'}, 'CLIENT_CONNECT_TIMEOUT', '连接超时'),
+    ({'gaierror', 'NameResolutionError'}, 'CLIENT_DNS_ERROR', '域名解析失败'),
+    ({'SSLError', 'SSLCertVerificationError', 'CertificateError'}, 'CLIENT_TLS_ERROR', 'HTTPS 连接失败'),
+    ({'ProxyError'}, 'CLIENT_PROXY_ERROR', '代理连接失败'),
+    ({'ReadTimeout', 'ReadTimeoutError'}, 'CLIENT_READ_TIMEOUT', '等待响应超时'),
+    ({'ConnectionError', 'ConnectError', 'ConnectionRefusedError', 'ConnectionResetError', 'NewConnectionError',
+      'ConnectionAbortedError', 'BrokenPipeError', 'RemoteDisconnected', 'ProtocolError', 'IncompleteRead',
+      'RemoteProtocolError', 'ReadError', 'WriteError'}, 'CLIENT_CONNECTION_ERROR', '连接失败或中断'),
+    ({'TimeoutError', 'Timeout'}, 'CLIENT_TIMEOUT', '请求超时'),
+)
+
 
 def aliyun_configured():
     return all(os.getenv(k, '').strip() for k in ('ALIBABA_CLOUD_ACCESS_KEY_ID', 'ALIBABA_CLOUD_ACCESS_KEY_SECRET', 'ALIYUN_PHONE_AUTH_CODE'))
@@ -55,7 +67,29 @@ class Outcome:
     reason: str = ''
     charge: str = 'uncertain'
     throttle: bool = False
-    pause: bool = False
+    pause: bool = False  # Existing provider-wide service gate.
+    pause_task: bool = False
+
+
+def transport_failure(error, provider):
+    """Inspect exception types without copying request data or SDK error text."""
+    names, seen, pending = set(), set(), [error]
+    while pending and len(seen) < 12:
+        current = pending.pop()
+        if not isinstance(current, BaseException) or id(current) in seen:
+            continue
+        seen.add(id(current))
+        names.update(kind.__name__ for kind in type(current).__mro__)
+        # The Aliyun SDK uses inner_exception and urllib uses reason.
+        pending.extend((current.__cause__, current.__context__,
+                        getattr(current, 'inner_exception', None), getattr(current, 'reason', None)))
+        # requests may also nest urllib3's reason as an exception argument.
+        pending.extend(value for value in current.args if isinstance(value, BaseException))
+    for types, code, description in TRANSPORT_ERRORS:
+        if names & types:
+            return Outcome(code=code, reason=f'{PROVIDER_NAMES[provider]}{description}（{code}），结果未确认，可能已计费',
+                           pause_task=True)
+    return None
 
 
 def parse_response(body):
@@ -132,6 +166,9 @@ class AliyunProvider:
             return parse_response(response.body.to_map())
         except Exception as exc:
             # Never stringify exceptions: SDK errors can contain URLs, signatures or phone hashes.
+            failure = transport_failure(exc, 'ALIYUN')
+            if failure is not None:
+                return failure
             data = getattr(exc, 'data', {})
             data = data if isinstance(data, dict) else {}
             return parse_response({'Code':getattr(exc,'code','') or data.get('Code'),
@@ -157,11 +194,15 @@ class MiaodayunProvider:
         try:
             with urllib.request.build_opener(NoRedirect).open(request, timeout=timeout) as response:
                 if response.status < 200 or response.status >= 300:
-                    return Outcome(code=str(response.status), reason='秒达云 HTTP 请求失败，结果未确认，可能已计费')
+                    return Outcome(code=f'HTTP_{response.status}', reason='秒达云 HTTP 请求失败，结果未确认，可能已计费')
                 body = json.loads(response.read(1024 * 1024))
                 return parse_miaodayun_response(body, phone)
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, ValueError):
-            return Outcome(reason='秒达云连接或响应异常，结果未确认，可能已计费')
+        except urllib.error.HTTPError as exc:
+            return Outcome(code=f'HTTP_{exc.code}', reason='秒达云 HTTP 请求失败，结果未确认，可能已计费')
+        except (json.JSONDecodeError, UnicodeError):
+            return Outcome(reason='秒达云响应无法解析，结果未确认，可能已计费')
+        except Exception as exc:
+            return transport_failure(exc, 'MIAODAYUN') or Outcome(reason='秒达云连接或响应异常，结果未确认，可能已计费')
 
 
 def provider_client(provider):

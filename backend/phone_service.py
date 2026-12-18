@@ -16,9 +16,12 @@ from .db import get_session_factory
 from .phone_models import (PhoneAccount, PhoneProviderAccount, PhoneTask, PhoneRow, PhoneNumber,
                            PhoneOccurrence, PhoneAttempt, PhoneArtifact, PhoneCountLedger)
 from .phone_provider import (Outcome, STATUS_LABELS, PROVIDERS, PROVIDER_NAMES, PROVIDER_INTERFACES,
-                             configured, production_ready, provider_client)
+                             configured, production_ready, provider_client, transport_failure)
 from . import phone_tables as tables
 from .storage import get_storage
+
+
+UNCERTAIN_ATTEMPT_LIMIT = 3
 
 
 def uid():
@@ -320,6 +323,25 @@ def settle(session, task):
         task.completed_at = task.updated_at
 
 
+def pause_for_failure(task, reason):
+    task.state, task.reason = 'pausing', reason
+    event(task, '自动暂停：' + reason, 0)
+
+
+def pause_if_attempts_unconfirmed(session, task):
+    if task.state not in {'queued', 'running'}:
+        return
+    started = next((item['time'] for item in reversed(task.events)
+                    if item['action'] in {'start', 'resume', 'retry'}), task.started_at or 0)
+    # The last request can have the same clock value as the user's resume.
+    recent = session.scalars(select(PhoneAttempt.state).where(
+        PhoneAttempt.task_id == task.id, PhoneAttempt.provider == task.provider,
+        PhoneAttempt.started_at > started, PhoneAttempt.state != 'running',
+    ).order_by(PhoneAttempt.finished_at.desc(), PhoneAttempt.id.desc()).limit(UNCERTAIN_ATTEMPT_LIMIT)).all()
+    if len(recent) == UNCERTAIN_ATTEMPT_LIMIT and all(state == 'uncertain' for state in recent):
+        pause_for_failure(task, f'连续 {UNCERTAIN_ATTEMPT_LIMIT} 次请求结果未确认，已自动暂停，请检查失败详情后再继续')
+
+
 def action(task_id, user, action_name, budget=0, expected_provider=None, task_limit_count=None,
            config_version=None, idempotency_key=''):
     with get_session_factory()() as session, session.begin():
@@ -346,7 +368,10 @@ def action(task_id, user, action_name, budget=0, expected_provider=None, task_li
                         raise HTTPException(409, '同一操作标识不能用于不同的任务或请求参数')
                     return
             allowed = {'start': {'ready'}, 'resume': {'paused'}, 'retry': {'partial', 'failed'}}[action_name]
-            if task.state not in allowed:
+            stat = counts(session, task_id)
+            # The final number can auto-pause a task with only failures left.
+            retry_paused = action_name == 'retry' and task.state == 'paused' and stat.get('FAILED') and not stat.get('PENDING')
+            if task.state not in allowed and not retry_paused:
                 if task.state in {'queued', 'running'}:
                     if operation_key:
                         add_count_ledger(session, account, 'TASK_' + action_name.upper(), operation_key,
@@ -354,7 +379,6 @@ def action(task_id, user, action_name, budget=0, expected_provider=None, task_li
                                          reason='任务已经在执行，未重复调度', evidence=operation_fingerprint)
                     return
                 raise HTTPException(409, '当前任务状态不能执行此操作')
-            stat = counts(session, task_id)
             count = stat.get('PENDING', 0) + (stat.get('FAILED', 0) if action_name == 'retry' else 0)
             if count:
                 if expected_provider is not None and expected_provider != task.provider:
@@ -826,6 +850,7 @@ def tick(provider=None, now=None):
     with get_session_factory()() as session, session.begin():
         lock(session)
         stale = session.scalars(select(PhoneNumber).where(PhoneNumber.status == 'RUNNING', PhoneNumber.lease_until < now)).all()
+        recovered_tasks = set()
         for number in stale:
             number.status, number.reason = 'FAILED', '请求中断，结果未确认，可能已计费；请手动决定是否重试'
             attempt = session.get(PhoneAttempt, number.active_attempt)
@@ -841,8 +866,14 @@ def tick(provider=None, now=None):
                                      task_id=attempt.task_id, attempt_id=attempt.id,
                                      delta_reserved=-1, delta_uncertain=1,
                                      reason='执行实例重启或租约过期，无法证明请求未发出')
+            recovered_tasks.add(number.task_id)
+        session.flush()
+        for recovered_id in recovered_tasks:
+            recovered_task = session.get(PhoneTask, recovered_id)
+            pause_if_attempts_unconfirmed(session, recovered_task)
+            settle(session, recovered_task)
+        if recovered_tasks:
             session.flush()
-            settle(session, session.get(PhoneTask, number.task_id))
         candidates = session.scalars(select(PhoneTask).where(
             PhoneTask.state.in_(['queued', 'running']), PhoneTask.expires_at > now,
             PhoneTask.expired.is_(False)).order_by(PhoneTask.updated_at)).all()
@@ -905,8 +936,8 @@ def tick(provider=None, now=None):
         client = client or provider_client(provider_name)
         parameters = inspect.signature(client.query).parameters
         outcome = client.query(phone, attempt_id) if len(parameters) >= 2 else client.query(phone)
-    except Exception:
-        outcome = Outcome(reason='请求异常，结果未确认，可能已计费')
+    except Exception as exc:
+        outcome = transport_failure(exc, provider_name) or Outcome(reason='请求异常，结果未确认，可能已计费')
     with get_session_factory()() as session, session.begin():
         lock(session)
         account = lock_provider(session, provider_name)
@@ -967,13 +998,17 @@ def tick(provider=None, now=None):
         if outcome.throttle and task.provider == 'ALIYUN' and number.throttle_retries < 2 and task.state in {'queued', 'running'}:
             number.throttle_retries += 1
             number.status, number.available_at = 'PENDING', time.time() + 2 ** number.throttle_retries
-        if outcome.pause:
-            task.state, task.reason = 'pausing', outcome.reason
-            account.provider_state, account.safe_reason = '暂不可用', outcome.reason
-        elif (outcome.status in STATUS_LABELS and outcome.status != 'FAILED' and
+        if outcome.pause or outcome.pause_task:
+            if task.state in {'queued', 'running'}:
+                pause_for_failure(task, outcome.reason)
+                if outcome.pause and account.provider_state not in {'暂不可用', '配置异常'}:
+                    account.provider_state, account.safe_reason = '暂不可用', outcome.reason
+        elif (outcome.status != 'FAILED' and
               not (account.billing_mode == 'COUNT' and account.provider_state in {'暂不可用', '配置异常'})):
             account.provider_state, account.safe_reason, account.last_verified_at = '已验证', '', time.time()
         session.flush()
+        if outcome.charge == 'uncertain':
+            pause_if_attempts_unconfirmed(session, task)
         settle(session, task)
     return True
 

@@ -200,7 +200,16 @@ const historyColumns: DataTableColumns<TaskView> = [
               <n-space class="mb-3"><n-tag v-for="(count,key) in task.counts" :key="key">{{ labels[key] }} {{ count }} 个去重号码</n-tag></n-space>
               <n-progress type="line" :percentage="progress" :show-indicator="true" />
               <div class="my-3 flex flex-wrap gap-3 text-sm text-slate-500"><span>已回填 {{ task.completedRows }} / {{ task.preview.rows }} 行</span><span>待检测 {{ task.counts.PENDING || 0 }}</span><span>检测中 {{ task.counts.RUNNING || 0 }}</span><span>已确认消耗 {{ task.billingMode === 'COUNT' ? task.countUsage.confirmed : (task.billing.billed || 0) }} 次</span><span>待确认占用 {{ task.billingMode === 'COUNT' ? task.countUsage.uncertain : (task.billing.uncertain || 0) }} 次</span><span v-if="task.billingMode === 'COUNT'">在途预留 {{ task.countUsage.reserved }} 次</span><span>重试 {{ task.billing.retries || 0 }} 次</span><span v-if="task.billingMode === 'COUNT'">任务已占用 {{ task.countUsage.occupied }} / 有效上限 {{ task.effectiveTaskLimitCount }} 次</span><span v-else>已占用 {{ money(task.usedCents) }} / 上限 {{ money(task.budgetCents) }}</span></div>
-              <n-alert v-if="task.state === 'ready' && selectionDirty" type="info" class="mb-3">选择已改变，请重新预检后开始检测。</n-alert><n-space><n-button v-if="task.state === 'ready'" type="primary" :disabled="selectionDirty || !taskProviderSettings?.available" @click="askAction('start')">开始检测</n-button><n-button v-if="task.state === 'paused'" type="primary" :disabled="!taskProviderSettings?.available" @click="askAction('resume')">继续未提交号码</n-button><n-button v-if="['queued','running'].includes(task.state)" @click="askAction('pause')">暂停</n-button><n-button v-if="['queued','running','paused','pausing','ready'].includes(task.state)" @click="askAction('cancel')">取消任务</n-button><n-button v-if="(task.counts.FAILED || 0) && ['failed','partial'].includes(task.state)" :disabled="!taskProviderSettings?.available" @click="askAction('retry')">重试失败项</n-button><n-button v-if="['completed','partial','failed','cancelled'].includes(task.state)" @click="recheck">新建复检轮次</n-button></n-space>
+              <n-alert v-if="task.state === 'ready' && selectionDirty" type="info" class="mb-3">选择已改变，请重新预检后开始检测。</n-alert>
+              <n-space>
+                <n-button v-if="task.state === 'ready'" type="primary" :disabled="selectionDirty || !taskProviderSettings?.available" @click="askAction('start')">开始检测</n-button>
+                <n-button v-if="task.state === 'paused' && (task.counts.PENDING || 0)" type="primary" :disabled="!taskProviderSettings?.available" @click="askAction('resume')">继续未提交号码</n-button>
+                <n-button v-if="['queued','running'].includes(task.state)" @click="askAction('pause')">暂停</n-button>
+                <n-button v-if="['queued','running','paused','pausing','ready'].includes(task.state)" @click="askAction('cancel')">取消任务</n-button>
+                <n-button v-if="(task.counts.FAILED || 0) && (['failed','partial'].includes(task.state) || (task.state === 'paused' && !task.counts.PENDING))"
+                  :disabled="!taskProviderSettings?.available" @click="askAction('retry')">重试失败项</n-button>
+                <n-button v-if="['completed','partial','failed','cancelled'].includes(task.state)" @click="recheck">新建复检轮次</n-button>
+              </n-space>
             </n-card>
             <n-card title="3. 号码检测结果">
               <p class="mb-3 text-sm text-slate-500">下载一个 Excel，依次包含原房源表、号码异常、号码正常三个工作表，末列均为“号码状态”。忽略未填写的电话；至少有一个已填写号码，且已填写号码全部正常才归入正常表。电话全部未填写、未知、失败及未完成等情况归入异常表等待复核。页面筛选不影响导出范围。</p>

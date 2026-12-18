@@ -21,9 +21,11 @@ from . import core
 
 
 MAX_JSON_BODY = 1024 * 1024
-# A third generation marker lets retained v0.2.18 and v0.2.16 forward older tasks.
+# A fifth generation marker lets retained v0.2.20 relay its older tasks.
 # Any generation marker returning to this process blocks a loop.
-FORWARDED_HEADER = b"x-clean-legacy-forwarded-v3"
+FORWARDED_HEADER = b"x-clean-legacy-forwarded-v5"
+FOURTH_FORWARDED_HEADER = b"x-clean-legacy-forwarded-v4"
+THIRD_FORWARDED_HEADER = b"x-clean-legacy-forwarded-v3"
 PREVIOUS_FORWARDED_HEADER = b"x-clean-legacy-forwarded-v2"
 OLDEST_FORWARDED_HEADER = b"x-clean-legacy-forwarded"
 TASK_ID = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
@@ -82,7 +84,7 @@ def strip_hop_headers(headers: list[tuple[bytes, bytes]], *, request: bool = Fal
     }
     blocked = HOP_HEADERS | connection_tokens
     if request:
-        blocked |= {b"host", FORWARDED_HEADER, PREVIOUS_FORWARDED_HEADER, OLDEST_FORWARDED_HEADER}
+        blocked |= {b"host", FORWARDED_HEADER, FOURTH_FORWARDED_HEADER, THIRD_FORWARDED_HEADER, PREVIOUS_FORWARDED_HEADER, OLDEST_FORWARDED_HEADER}
     return [(key.lower(), value) for key, value in headers if key.lower() not in blocked]
 
 
@@ -162,7 +164,7 @@ class LegacyTaskProxyMiddleware:
         if not old_task and not old_download:
             await self.app(scope, replay_receive, send)
             return
-        if any(_header(headers, name) is not None for name in (FORWARDED_HEADER, PREVIOUS_FORWARDED_HEADER, OLDEST_FORWARDED_HEADER)):
+        if any(_header(headers, name) is not None for name in (FORWARDED_HEADER, FOURTH_FORWARDED_HEADER, THIRD_FORWARDED_HEADER, PREVIOUS_FORWARDED_HEADER, OLDEST_FORWARDED_HEADER)):
             await _error(send, 508, "旧批次转发配置出现循环，请联系管理员")
             return
         await self._forward(scope, replay_receive, send, headers)

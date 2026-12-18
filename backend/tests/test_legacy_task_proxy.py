@@ -94,7 +94,7 @@ def test_old_and_new_task_paths_keep_queries_and_cookies():
     seen = {}
 
     async def old(request):
-        seen.update(url=request.url, cookie=request.headers.get('cookie'), marker=request.headers.get('x-clean-legacy-forwarded-v3'))
+        seen.update(url=request.url, cookie=request.headers.get('cookie'), marker=request.headers.get('x-clean-legacy-forwarded-v5'))
         return httpx.Response(200, stream=Chunks([b'old-result']))
 
     app, transport = middleware(old)
@@ -262,7 +262,7 @@ def test_json_task_id_cannot_inject_upstream_path():
     assert not transport.calls
 
 
-@pytest.mark.parametrize("header", [b"x-clean-legacy-forwarded-v3", b"x-clean-legacy-forwarded-v2", b"x-clean-legacy-forwarded"])
+@pytest.mark.parametrize("header", [b"x-clean-legacy-forwarded-v5", b"x-clean-legacy-forwarded-v4", b"x-clean-legacy-forwarded-v3", b"x-clean-legacy-forwarded-v2", b"x-clean-legacy-forwarded"])
 def test_all_proxy_generations_reject_a_returned_marker(header):
     app, transport = middleware()
     events, _ = invoke(app, '/api/tasks/old123/mapping', headers=[(header, b'1')])
@@ -270,13 +270,14 @@ def test_all_proxy_generations_reject_a_returned_marker(header):
     assert not transport.calls
 
 
-def test_generation_marker_allows_retained_v18_to_relay_once():
+def test_generation_marker_allows_retained_v19_to_relay_once():
     async def retained(request):
-        # v0.2.18 recognizes v2 and forwards to retained v0.2.16 with its own
-        # marker. This generation uses v3 and never replays a mutation.
+        # v0.2.20 recognizes v4 and forwards to retained v0.2.19 with its own
+        # marker. This generation uses v5 and never replays a mutation.
         assert request.headers.get('x-clean-legacy-forwarded') is None
         assert request.headers.get('x-clean-legacy-forwarded-v2') is None
-        assert request.headers['x-clean-legacy-forwarded-v3'] == '1'
+        assert request.headers.get('x-clean-legacy-forwarded-v3') is None
+        assert request.headers['x-clean-legacy-forwarded-v5'] == '1'
         assert json.loads(await request.aread()) == {"taskId": "old123"}
         return httpx.Response(200, stream=Chunks([b'{"ok":true}']))
     app, transport = middleware(retained)

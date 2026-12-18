@@ -52,6 +52,19 @@ def test_prd_unit_cases(raw, units, source, unknown, final, status):
     ("1、5、7号楼", ["7号楼"], "", []),
     ("1-3栋", ["1号楼", "3号楼"], "", []),
     ("15", ["5号楼"], "", []),
+    ("1", ["二里1号楼", "二里11号楼"], "二里", ["二里1号楼"]),
+    (" ０１ 栋 ", ["二里1号楼"], "二里", ["二里1号楼"]),
+    ("十一幢", ["二里11号楼"], "二里", ["二里11号楼"]),
+    ("1号楼", ["3期1号楼"], "三期", ["3期1号楼"]),
+    ("A1座", ["东区A1号楼"], "东区", ["东区A1号楼"]),
+    ("1", ["10号院1号楼"], "10号院", ["10号院1号楼"]),
+    ("1", ["二里1号楼"], "", []),
+    ("1", ["三里1号楼"], "二里", []),
+    ("三里1", ["二里1号楼"], "二里", []),
+    ("10号院1号楼", ["7号院1号楼"], "7号院", []),
+    ("1", ["21号楼"], "2", []),
+    ("1", ["1号楼", "二里1号楼"], "二里", ["1号楼", "二里1号楼"]),
+    ("1", ["二里1号楼", "二里1栋"], "二里", ["二里1号楼", "二里1栋"]),
 ])
 def test_building_identity_guards(raw, buildings, phase, expected):
     assert rules.matching_buildings(raw, buildings, phase) == expected
@@ -90,6 +103,63 @@ def make_task(monkeypatch, tmp_path):
                 "_dictionary_snapshot": {"version": 11, "sourceVersion": 21, "aliasRevision": 31, "unit_catalog": catalog, "estates": [e]},
                 "reports": reports}
     return make
+
+
+def test_confirmed_phase_prefix_skips_review_and_flows_into_export(make_task):
+    current = make_task(["1"], units=("1单元",), building="二里1号楼")
+    e = current["_dictionary_snapshot"]["estates"][0]
+    e.update(楼盘="行宫园", 期名="二里")
+    e.update(core.prepare_estate(e))
+    current["rows"][0].update(源小区="行宫园二里", 源栋座="1")
+    assert core.estate_review(current)[0] == []
+    assert core.building_review(current, {}) == []
+    service.analyze(current)
+    result = service.row_result(current, 2)
+    assert result["building"] == "二里1号楼"
+    assert result["covered"] and result["buildingIssues"] == []
+    assert result["status"] == "auto"
+    exported = core.build_output(current)
+    assert exported["report"]["阻断异常数量"] == 0
+    building_audit = next(a for a in exported["report"]["审计记录"] if a["字段名称"] == "栋幢")
+    assert building_audit["原始值"] == "1" and building_audit["最终值"] == "二里1号楼"
+    assert not building_audit["是否人工确认"]
+    workbook = openpyxl.load_workbook(exported["file"], data_only=True)
+    records = list(workbook["房源"].values)
+    assert records[1][records[0].index("小区")] == "行宫园二里"
+    assert records[1][records[0].index("栋幢")] == "二里1号楼"
+    assert not records[1][records[0].index("未匹配原因")]
+
+
+def test_phase_prefix_conflict_still_requires_building_review(make_task):
+    current = make_task(["1"], units=("1单元",), building="二里1号楼")
+    e = current["_dictionary_snapshot"]["estates"][0]
+    e["期名"] = "二里"
+    current["_dictionary_snapshot"]["unit_catalog"]["by_identity"][e["stable_id"]]["1号楼"] = {"1单元"}
+    current["rows"][0]["源栋座"] = "1"
+    current["estate_auto"] = {core.community_decision_key("测试花园", "1"):
+        {"estate": e, "method": "测试确认", "confidence": 1}}
+    review = core.building_review(current, {})[0]
+    assert set(review["candidates"]) == {"1号楼", "二里1号楼"}
+    assert not review["confirmed"] and review["selected"] == ""
+    service.analyze(current)
+    assert service.row_result(current, 2)["buildingIssues"] == ["栋座无法确认"]
+
+
+@pytest.mark.parametrize("kind,selected", [("unmatched", ""), ("custom", "人工核实1座")])
+def test_phase_prefix_auto_match_preserves_saved_manual_decision(make_task, kind, selected):
+    current = make_task(["1"], building="二里1号楼")
+    e = current["_dictionary_snapshot"]["estates"][0]
+    e["期名"] = "二里"
+    current["rows"][0]["源栋座"] = "1"
+    current["estate_auto"] = {core.community_decision_key("测试花园", "1"):
+        {"estate": e, "method": "测试确认", "confidence": 1}}
+    current["building_reviews"] = [{"key": core.building_decision_key(e, "1"),
+        "selectionKind": kind, "selected": selected, "confirmed": True}]
+    review = core.building_review(current, {})[0]
+    assert review["confirmed"] and review["selectionKind"] == kind and review["selected"] == selected
+    service.analyze(current)
+    result = service.row_result(current, 2)
+    assert result["building"] == selected and not result["covered"]
 
 
 def test_whole_source_count_deduplicates_spellings_and_rows(make_task):

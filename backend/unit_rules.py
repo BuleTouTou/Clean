@@ -144,12 +144,19 @@ def building_identity(value):
 
 
 def matching_buildings(raw, buildings, phase=""):
+    """Match complete identities within the caller's confirmed estate/phase scope."""
     token = building_identity(raw)
     if not token:
         return []
     phase_token = building_identity(phase)
+    # A bare building identifier may omit the already confirmed phase prefix.
+    # Keep explicit source prefixes intact, and never concatenate numeric phases
+    # with numeric building IDs (phase 2 + building 1 must not become building 21).
+    bare = bool(re.fullmatch(r"(?:\d+[A-Z]?|[A-Z]+\d*|[甲乙丙丁]+)", token))
+    prefixed = phase_token + token if bare and re.search(r"(?:期|区|里|号院)$", phase_token) else ""
     return [b for b in buildings if token == building_identity(b)
-            or (phase_token and token == phase_token + building_identity(b))]
+            or (phase_token and token == phase_token + building_identity(b))
+            or (prefixed and prefixed == building_identity(b))]
 
 
 def phase_numbers(value):

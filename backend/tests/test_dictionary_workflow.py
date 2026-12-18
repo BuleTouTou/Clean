@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
@@ -131,7 +132,7 @@ def test_search_add_building_review_and_export_keep_the_original_version(
                    entrust_date="2026-10-07", started="2026-10-07T00:00:00Z",
                    original_name="workflow.xlsx")
     exported = core.build_output(current)
-    output = next((tmp_path / "outputs" / current["id"]).glob("*.xlsx"))
+    output = Path(exported["file"])
     result = openpyxl.load_workbook(output, read_only=True, data_only=True)
     rows = result["房源"].iter_rows(values_only=True)
     output_headers = next(rows)
